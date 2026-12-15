@@ -109,8 +109,9 @@ server.on('upgrade', (req, socket, head) => {
   const { pathname } = new URL(req.url, 'http://localhost');
   const origin = req.headers.origin;
   const local = isLoopback(req.socket.remoteAddress);
-  if (pathname === '/ws' && local && [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`].includes(origin)) return wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
-  if (pathname === '/phone-ws' && PHONE && origin === `http://${LAN}:${PORT}`) return phones.handleUpgrade(req, socket, head, (ws) => phones.emit('connection', ws, req));
+  const localOrigins = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
+  if (pathname === '/ws' && local && localOrigins.includes(origin)) return wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  if (pathname === '/phone-ws' && PHONE && (origin === `http://${LAN}:${PORT}` || (local && localOrigins.includes(origin)))) return phones.handleUpgrade(req, socket, head, (ws) => phones.emit('connection', ws, req));
   socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy();
 });
 phones.on('connection', (ws) => {
