@@ -326,6 +326,17 @@ try{
   if(!saved.length){try{saved=JSON.parse(localStorage.getItem('maptastic.layers')||'[]')}catch(e){saved=[]}if(saved.length)setTimeout(saveLayout,1000)}
   if(saved.length)mapper.setLayout(saved.filter(l=>surfaceList.includes(l.id)));
 }catch(e){console.warn('maptastic を読み込めませんでした',e)}
+// ---- 展示用（?auto=1）: 操作板を隠し、カメラと音を自動で始める ----
+if(AUTO){
+  document.body.classList.add('auto');$('panel').classList.add('hide');
+  setTimeout(async()=>{
+    $('go').click();
+    if(isOpenNow){try{await audio.start(soundFor(S.form,SOUNDS));markSound(true)}catch(e){}}
+    try{await startEar();markEar(true)}catch(e){}
+    toggleQr(true,true);
+    setInterval(()=>{if(!hands&&!$('go').disabled)$('go').click()},60000);
+  },800);
+}
 
 const mk2=$('masks'),mctx=mk2.getContext('2d');let maskEdit=false,draft=[];
 function drawMasks(){
