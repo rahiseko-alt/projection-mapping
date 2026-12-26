@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { createPhoneGate, lanAddress, isLoopback } from './phone.mjs';
-import { sanitizeLayout, surfaceCount } from '../shared/layout.mjs';
+import { sanitizeLayout, resolveLayout } from '../shared/layout.mjs';
 import { writeFile } from 'node:fs/promises';
 import { createLog } from './log.mjs';
 import { createDirector } from './director.mjs';
@@ -62,8 +62,8 @@ async function handle(req, res) {
       await writeFile(file, JSON.stringify(layout, null, 2) + '\n');
       res.writeHead(204).end(); return;
     }
-    const layout = sanitizeLayout(await readFile(file, 'utf8').then(JSON.parse).catch(() => ({})));
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ count: surfaceCount(show), ...layout })); return;
+    const layout = resolveLayout(await readFile(file, 'utf8').then(JSON.parse).catch(() => ({})), show);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(layout)); return;
   }
   if (p === '/api/phone') {
     const body = phoneUrl ? { url: phoneUrl, svg: await QRCode.toString(phoneUrl, { type: 'svg', margin: 1, color: { dark: '#000000', light: '#ffffff' } }) } : { url: null };

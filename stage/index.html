@@ -19,13 +19,18 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1
 video{display:none}
 #reply{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);width:80%;text-align:center;font-size:4.2vmin;line-height:1.4;pointer-events:none;opacity:0;transition:opacity .8s;text-shadow:0 2px 18px #000}
 #reply.on{opacity:1}
-#panel{position:fixed;right:12px;bottom:12px;width:min(420px,calc(100vw - 24px));padding:14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:14px;z-index:10}
+#reply.off{display:none}
+#panel{position:fixed;right:12px;bottom:12px;width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow-y:auto;padding:14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:14px;z-index:10}
 #panel h1{font-size:16px;margin:0 0 6px}
 #panel p{margin:4px 0;color:var(--mute)}
 #panel b{color:var(--ink)}
 #panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#panel .seg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+#panel .seg span{color:var(--mute);font-size:13px}
 button,input{font:inherit}
 #panel button{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#1b1f27;color:var(--ink);cursor:pointer}
+#panel .seg button{min-height:34px;padding:0 10px;font-size:13px}
+#panel button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc)}
 #panel button.main{background:var(--acc);color:#05201b;border:0;font-weight:700}
 #panel input{flex:1 1 200px;height:40px;border-radius:20px;border:1px solid var(--line);background:#0b0d12;color:var(--ink);padding:0 14px}
 #panel.hide{display:none}
@@ -34,9 +39,10 @@ button,input{font:inherit}
 canvas.extra{position:absolute;left:0;top:0;width:100vw;height:100vh}
 #night{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 3s;z-index:9}
 #night.on{opacity:1}
-#qr{position:absolute;left:2vmin;bottom:2vmin;width:15vmin;padding:1vmin;background:#fff;border-radius:1vmin;display:none;text-align:center;color:#000;font-size:1.6vmin;line-height:1.3}
+#qr{position:fixed;left:2vmin;bottom:2vmin;width:15vmin;padding:1vmin;background:#fff;border-radius:1vmin;display:none;text-align:center;color:#000;font-size:1.6vmin;line-height:1.3;z-index:8}
 #qr.on{display:block}
 #qr svg{display:block;width:100%;height:auto}
+#calibHint{position:fixed;left:50%;top:14px;transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:rgba(12,14,19,.92);border:1px solid var(--acc);color:var(--ink);font-size:14px;z-index:1000001;pointer-events:none;max-width:calc(100vw - 24px);text-align:center}
 body.auto{cursor:none}
 #camview{position:fixed;left:12px;top:12px;width:320px;height:240px;border-radius:10px;border:1px solid var(--line);z-index:10;display:none}
 #camview.on{display:block}
@@ -45,17 +51,27 @@ body.auto{cursor:none}
 </head>
 <body>
 <video id="cam" playsinline muted></video>
-<div id="surface"><div id="bg"></div><canvas id="stage"></canvas><p id="reply" role="status" aria-live="polite"></p><div id="qr" aria-hidden="true"></div></div>
+<div id="surface"><div id="bg"></div><canvas id="stage"></canvas><p id="reply" role="status" aria-live="polite"></p></div>
+<div id="qr" aria-hidden="true"></div>
 <canvas id="masks"></canvas>
 <canvas id="camview" width="320" height="240" aria-label="カメラの映り"></canvas>
 <div id="night"></div>
+<div id="calibHint" role="status" aria-live="polite" hidden>位置合わせ中：白い丸を箱の角にドラッグ ／ M または Esc で完了</div>
 <div id="panel">
   <h1>意思を持つ光</h1>
   <p>状態：<b id="st">停止中</b>　／　人：<b id="people">0</b>　手：<b id="hands">0</b>　場面：<b id="formName">漂う群れ</b></p>
   <p>受付役：<b id="link">未接続</b>　声：<b id="voice">止まっている</b>　スマホ：<b id="phones">0</b></p>
   <p>カメラを起動する前は、マウスや指が手の代わりになります（押すと光がはじける）</p>
-  <p>Q スマホ参加の QR コードを出す・消す　K 黒く塗る区域を描く（クリックで点、Enter で閉じる、Backspace で戻す、もう一度 K で終了）</p>
-  <p>C カメラの映りを出す・消す　H 操作板を隠す　F 全画面　M 四隅の補正（四隅をドラッグ、もう一度 M で終了）</p>
+  <p>M 位置合わせ（M か Esc で終了）　E フチの光　T 文字　K 黒く塗る　Q QR　C カメラ　H 操作板　F 全画面</p>
+  <div class="seg" role="group" aria-label="投影面の数">
+    <span>投影面：</span>
+    <button type="button" data-faces="1" aria-pressed="false">1面</button>
+    <button type="button" data-faces="2" aria-pressed="false">2面</button>
+    <button type="button" data-faces="3" aria-pressed="false">箱(3面)</button>
+    <button type="button" data-faces="4" aria-pressed="false">4面</button>
+    <button type="button" data-faces="5" aria-pressed="false">5面</button>
+    <button type="button" data-faces="6" aria-pressed="false">6面</button>
+  </div>
   <div class="row">
     <button class="main" id="go" type="button">カメラを起動して始める</button>
     <button id="mic" type="button">声を聞く</button>
@@ -64,6 +80,10 @@ body.auto{cursor:none}
     <button id="snd" type="button" aria-pressed="false">音を鳴らす</button>
     <button id="ear" type="button" aria-pressed="false">周りの音に反応</button>
     <button id="body" type="button" aria-pressed="true">人の形をよける</button>
+    <button id="edges" type="button" aria-pressed="false">フチの光：切</button>
+    <button id="replyToggle" type="button" aria-pressed="true">返事の文字：入</button>
+    <button id="calib" type="button" aria-pressed="false">位置合わせ(M)</button>
+    <button id="resetLayout" type="button">配置をやり直す</button>
     <label style="display:flex;align-items:center;gap:6px;color:var(--mute)">背景<input id="bgo" type="range" min="0" max="1" step="0.05" value="0.55" style="flex:0 0 90px;height:auto;padding:0"></label>
     <label style="display:flex;align-items:center;gap:6px;color:var(--mute)">音量<input id="vol" type="range" min="0" max="1" step="0.05" value="0.5" style="flex:0 0 110px;height:auto;padding:0"></label>
   </div>
@@ -79,6 +99,7 @@ import {createAudio} from "/audio.mjs";
 import {pickMedia} from "/shared/media.mjs";
 import {createListener,speedBoost} from "/shared/listen.mjs";
 import {buildField,sample,pushOut,GRID} from "/shared/silhouette.mjs";
+import {surfaceSpecs,defaultSurfaceQuads} from "/shared/layout.mjs";
 const audio=createAudio(),SOUNDS={};
 const MOVES=Object.fromEntries(BUILTIN_FORMS.map(f=>[f.id,f]));
 // 新しく作った場面を受付役から受け取り、同じ確かめ方を通ったものだけを使う
@@ -86,14 +107,19 @@ try{for(const def of await (await fetch('/api/forms')).json()){const r=loadCusto
 const $=id=>document.getElementById(id);
 const AUTO=new URLSearchParams(location.search).get('auto')==='1';
 const surfaceList=['surface']; // 投影面（2枚目からは後で足す）
-const cv=$('stage'),ctx=cv.getContext('2d'),video=$('cam');
+const cv=$('stage'),video=$('cam');
+// 1つの共通した光の世界をオフスクリーンへ描き、各投影面へ立体展開する
+const master=document.createElement('canvas'),ctx=master.getContext('2d');
+let mapper=null,layout={count:1,edges:false,reply:true,surfaces:[],masks:[]},saveT=null;
+let edgeOn=false,replyOn=true,edgePulse=0;
+function pulseEdge(v=1){edgePulse=Math.max(edgePulse,v)}
 const S={form:'swarm',colors:['#7fe3d0','#3aa8c1','#e8fff9'],speed:1,count:550};
 const history=[];
 let W=0,H=0,parts=[],showShadow=false,hands=null,pose=null,lastVT=-1,fists=[false,false],targets=[],people=0;
 const auto={t:0};
 
 // ---- 画面の大きさ ----
-function resize(){W=innerWidth;H=innerHeight;cv.width=W;cv.height=H}
+function resize(){W=innerWidth;H=innerHeight;master.width=W;master.height=H}
 addEventListener('resize',resize);resize();
 
 // ---- 粒 ----
@@ -103,12 +129,12 @@ fill();
 function apply(raw,source){
   const {scene}=sanitizeScene(raw);
   Object.assign(S,scene);fill();
-  if(scene.form){showMedia(scene.form);history.push(scene.form);if(history.length>10)history.shift();audio.setScene(soundFor(scene.form,SOUNDS))}
+  if(scene.form){showMedia(scene.form);history.push(scene.form);if(history.length>10)history.shift();audio.setScene(soundFor(scene.form,SOUNDS));pulseEdge(0.65)}
   $('formName').textContent=FORMS[S.form];
   if(scene.reply)say(scene.reply);
   send({type:'applied',scene,source});
 }
-let st;function say(t){$('reply').textContent=t;$('reply').classList.add('on');clearTimeout(st);st=setTimeout(()=>$('reply').classList.remove('on'),5200)}
+let st;function say(t){if(!replyOn)return;$('reply').textContent=t;$('reply').classList.add('on');clearTimeout(st);st=setTimeout(()=>$('reply').classList.remove('on'),5200)}
 
 // ---- 受付役とのつながり（無くても単独で動く） ----
 let ws=null;
@@ -186,8 +212,9 @@ function drawAim(){
 }
 // カメラを起動していないときは、マウスや指が手の代わりになる（押すと「握る」）
 const surface=$('surface');
-surface.addEventListener('pointermove',e=>{if(hands)return;targets=[{x:e.clientX,y:e.clientY,fist:e.buttons>0}];clearTimeout(surface._t);surface._t=setTimeout(()=>{if(!hands)targets=[]},1500)});
-surface.addEventListener('pointerdown',e=>{if(hands)return;const f={x:e.clientX,y:e.clientY};targets=[{...f,fist:true}];burst(f);audio.chime();send({type:'gesture',kind:'fist'})});
+function ignorePointer(e){return hands||maskEdit||!!(mapper&&mapper.configActive)||!!(e.target&&e.target.closest&&e.target.closest('#panel'))}
+addEventListener('pointermove',e=>{if(ignorePointer(e))return;targets=[{x:e.clientX,y:e.clientY,fist:e.buttons>0}];clearTimeout(surface._t);surface._t=setTimeout(()=>{if(!hands)targets=[]},1500)});
+addEventListener('pointerdown',e=>{if(ignorePointer(e))return;const f={x:e.clientX,y:e.clientY};targets=[{...f,fist:true}];burst(f);audio.chime();send({type:'gesture',kind:'fist'})});
 // ---- 背景の素材（media/<場面>/ の動画・画像） ----
 let MEDIA={},mediaN=0,mediaUrl=null;
 async function refreshMedia(){try{MEDIA=await (await fetch('/api/media')).json()}catch(e){MEDIA={}}}
@@ -242,7 +269,7 @@ function phoneTouch(m){
 }
 async function toggleQr(force,quiet){
   const q=$('qr');const on=force??!q.classList.contains('on');
-  if(on&&!q.innerHTML){try{const r=await (await fetch('/api/phone')).json();if(!r.url){if(!quiet)say('スマホ参加は止まっています（show.json の phone）');return}q.innerHTML=r.svg+'<div>スマホで読む</div>'}catch(e){return}}
+  if(on&&!q.innerHTML){try{const r=await (await fetch('/api/phone')).json();if(!r.url){if(!quiet){const t='スマホ参加は止まっています（show.json の phone）';if(replyOn)say(t);else{const err=$('err');err.hidden=false;err.textContent=t}}return}q.innerHTML=r.svg+'<div>スマホで読む</div>'}catch(e){return}}
   q.classList.toggle('on',on);
 }
 // ---- 人の形（光が人をよけて流れる） ----
@@ -254,7 +281,7 @@ function bodyAt(x,y){
   return sample(body,nx,ny,1,1,false);
 }
 function markBody(){const b=$('body');b.textContent=bodyOn?'人の形をよける':'人の形を無視';b.setAttribute('aria-pressed',String(bodyOn))}
-function burst(f){for(const p of parts){const dx=p.x-f.x,dy=p.y-f.y,d=Math.hypot(dx,dy)+1;if(d<260){p.vx+=dx/d*14;p.vy+=dy/d*14}}}
+function burst(f){pulseEdge(1);for(const p of parts){const dx=p.x-f.x,dy=p.y-f.y,d=Math.hypot(dx,dy)+1;if(d<260){p.vx+=dx/d*14;p.vy+=dy/d*14}}}
 setInterval(()=>send({type:'audience',people,hands:targets.length,fists:fists.filter(Boolean).length,form:S.form}),2000);
 async function startCam(){
   const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480}},audio:false});
@@ -284,7 +311,108 @@ $('bgo').oninput=e=>document.documentElement.style.setProperty('--bgo',e.target.
 $('camv').onclick=()=>setCamView(!camOn);
 $('shadow').onclick=e=>{showShadow=!showShadow;e.currentTarget.setAttribute('aria-pressed',showShadow)};
 
-// ---- 描画 ----
+// ---- 描画（立体展開・フチの光・位置合わせガイド） ----
+function edgePoint(dist,m,uw,uh){
+  const perim=(uw+uh)*2;let d=((dist%perim)+perim)%perim;
+  if(d<uw)return[m+d,m];d-=uw;
+  if(d<uh)return[m+uw,m+d];d-=uh;
+  if(d<uw)return[m+uw-d,m+uh];d-=uw;
+  return[m,m+uh-d];
+}
+function drawEdgeGlow(fctx,fw,fh,faceIndex,t,sp){
+  const m=3,uw=Math.max(10,fw-m*2),uh=Math.max(10,fh-m*2),perim=(uw+uh)*2;
+  const boost=Math.min(1,edgePulse+earEnergy*0.45);
+  const c0=S.colors[0]||'#7fe3d0',c1=S.colors[1]||c0,c2=S.colors[2]||'#ffffff';
+  fctx.save();
+  fctx.lineJoin='round';fctx.lineCap='round';
+  fctx.strokeStyle=c0;fctx.globalAlpha=0.25+boost*0.4;fctx.lineWidth=10+boost*10;fctx.strokeRect(5,5,Math.max(1,fw-10),Math.max(1,fh-10));
+  fctx.strokeStyle=c1;fctx.globalAlpha=0.52+boost*0.35;fctx.lineWidth=3.5+boost*4;fctx.strokeRect(m,m,uw,uh);
+  fctx.strokeStyle=c2;fctx.globalAlpha=0.65+boost*0.35;fctx.lineWidth=1.5+boost*1.8;fctx.strokeRect(2,2,Math.max(1,fw-4),Math.max(1,fh-4));
+  const len=Math.min(uw,uh)*0.1;
+  fctx.strokeStyle='#fff';fctx.globalAlpha=0.55+boost*0.45;fctx.lineWidth=2.5+boost*2.5;
+  fctx.beginPath();
+  fctx.moveTo(m,m+len);fctx.lineTo(m,m);fctx.lineTo(m+len,m);
+  fctx.moveTo(m+uw-len,m);fctx.lineTo(m+uw,m);fctx.lineTo(m+uw,m+len);
+  fctx.moveTo(m+uw,m+uh-len);fctx.lineTo(m+uw,m+uh);fctx.lineTo(m+uw-len,m+uh);
+  fctx.moveTo(m+len,m+uh);fctx.lineTo(m,m+uh);fctx.lineTo(m,m+uh-len);
+  fctx.stroke();
+  const segLen=perim*0.12,steps=10;
+  for(let k=0;k<2;k++){
+    const head=((t*0.18*Math.max(0.4,sp)+faceIndex*0.17+k*0.5)%1)*perim;
+    for(let s=0;s<steps;s++){
+      const p0=edgePoint(head-segLen*(s+1)/steps,m,uw,uh);
+      const p1=edgePoint(head-segLen*s/steps,m,uw,uh);
+      const fade=(steps-s)/steps;
+      fctx.strokeStyle=s<3?'#fff':c2;
+      fctx.globalAlpha=fade*(0.45+boost*0.55);
+      fctx.lineWidth=(1.8+boost*2.2)*fade+1;
+      fctx.beginPath();fctx.moveTo(p0[0],p0[1]);fctx.lineTo(p1[0],p1[1]);fctx.stroke();
+    }
+  }
+  fctx.restore();
+}
+function drawCalibGuide(fctx,fw,fh,spec){
+  fctx.save();
+  fctx.globalAlpha=0.14;fctx.fillStyle=spec.guideColor;fctx.fillRect(0,0,fw,fh);
+  fctx.globalAlpha=1;
+  fctx.strokeStyle='rgba(255,255,255,0.28)';fctx.lineWidth=1.5;fctx.beginPath();
+  for(let g=1;g<4;g++){
+    const gx=fw*g/4,gy=fh*g/4;
+    fctx.moveTo(gx,0);fctx.lineTo(gx,fh);
+    fctx.moveTo(0,gy);fctx.lineTo(fw,gy);
+  }
+  fctx.stroke();
+  fctx.strokeStyle=spec.guideColor;fctx.globalAlpha=0.85;fctx.lineWidth=2.5;fctx.beginPath();
+  fctx.moveTo(0,0);fctx.lineTo(fw,fh);fctx.moveTo(fw,0);fctx.lineTo(0,fh);fctx.stroke();
+  const r=Math.min(fw,fh)*0.08;
+  fctx.beginPath();fctx.arc(fw/2,fh/2,r,0,6.283);fctx.stroke();
+  fctx.globalAlpha=1;fctx.lineWidth=7;fctx.strokeRect(3.5,3.5,Math.max(1,fw-7),Math.max(1,fh-7));
+  const fontSize=Math.max(22,Math.min(54,Math.round(Math.min(fw,fh)*0.11)));
+  fctx.font=`700 ${fontSize}px system-ui,"Yu Gothic UI","Meiryo",sans-serif`;
+  fctx.textAlign='center';fctx.textBaseline='middle';
+  const tw=fctx.measureText(spec.label).width,px=fontSize*0.55,py=fontSize*0.35;
+  const bx=fw/2-tw/2-px,by=fh/2-fontSize/2-py,bw=tw+px*2,bh=fontSize+py*2,br=Math.min(18,bh/2);
+  fctx.fillStyle='rgba(8,10,16,0.86)';
+  fctx.beginPath();
+  if(fctx.roundRect)fctx.roundRect(bx,by,bw,bh,br);else fctx.rect(bx,by,bw,bh);
+  fctx.fill();
+  fctx.strokeStyle=spec.guideColor;fctx.lineWidth=2.5;fctx.stroke();
+  fctx.fillStyle='#ffffff';fctx.fillText(spec.label,fw/2,fh/2+1);
+  fctx.restore();
+}
+function renderSurfaces(t,sp){
+  const count=surfaceList.length;
+  const specs=surfaceSpecs(count);
+  const calibrating=!!(mapper&&mapper.configActive);
+  $('calibHint').hidden=!calibrating;
+  $('calib').setAttribute('aria-pressed',String(calibrating));
+  edgePulse*=0.91;if(edgePulse<0.005)edgePulse=0;
+  for(let i=0;i<count;i++){
+    const c=i===0?cv:$(surfaceList[i]);
+    if(!c)continue;
+    const fw=count===1?W:Math.max(480,Math.round(W*0.55));
+    const fh=count===1?H:Math.max(480,Math.round(H*0.55));
+    if(c.width!==fw||c.height!==fh){c.width=fw;c.height=fh}
+    const fctx=c.getContext('2d');
+    const spec=specs[i];
+    const [cx,cy,cw,ch]=spec.crop;
+    fctx.clearRect(0,0,fw,fh);
+    fctx.drawImage(master,cx*W,cy*H,cw*W,ch*H,0,0,fw,fh);
+    if(count>=2){
+      fctx.save();
+      fctx.globalCompositeOperation='source-atop';
+      if(spec.shade.tint){fctx.fillStyle=spec.shade.tint;fctx.fillRect(0,0,fw,fh)}
+      if(spec.shade.shadeAlpha>0){fctx.fillStyle=`rgba(4,8,20,${spec.shade.shadeAlpha})`;fctx.fillRect(0,0,fw,fh)}
+      const g=fctx.createLinearGradient(0,0,0,fh);
+      g.addColorStop(0,'rgba(255,255,255,0.06)');
+      g.addColorStop(1,'rgba(0,0,0,0.16)');
+      fctx.fillStyle=g;fctx.fillRect(0,0,fw,fh);
+      fctx.restore();
+    }
+    if(edgeOn&&isOpenNow)drawEdgeGlow(fctx,fw,fh,i,t,sp);
+    if(calibrating)drawCalibGuide(fctx,fw,fh,spec);
+  }
+}
 function focusFor(i){
   if(targets.length)return targets[i%targets.length];
   auto.t+=.002*S.speed/Math.max(parts.length/600,1);
@@ -306,26 +434,91 @@ function step(){
     if(form.draw==='streak')ctx.fillRect(p.x,p.y,1.2,4+p.k*5);else{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.283);ctx.fill()}
   }
   drawAim();drawCamView();
-  copySurfaces();
+  renderSurfaces(t,sp);
   requestAnimationFrame(step);
 }
 requestAnimationFrame(step);
 
-// ---- 投影の合わせ方: 面ごとの四隅の補正（Maptastic）と、黒く塗る区域。受付役の config/layout.json に保存する ----
-let mapper=null,layout={count:1,surfaces:[],masks:[]},saveT=null;
-try{layout=await (await fetch('/api/layout')).json()}catch(e){}
-for(let i=2;i<=layout.count;i++){const c=document.createElement('canvas');c.id='surface'+i;c.className='extra';c.width=W;c.height=H;document.body.insertBefore(c,$('masks'));surfaceList.push(c.id)}
-// 2枚目からの面には、1枚目の光をそのまま写す
-function copySurfaces(){for(let i=1;i<surfaceList.length;i++){const c=$(surfaceList[i]);if(c.width!==W){c.width=W;c.height=H}const x=c.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(cv,0,0,W,H)}}
-function saveLayout(){clearTimeout(saveT);saveT=setTimeout(()=>{fetch('/api/layout',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({surfaces:mapper?mapper.getLayout():layout.surfaces,masks:layout.masks})}).catch(()=>{})},500)}
+// ---- 投影の合わせ方: 面ごとの四隅の補正（Maptastic）・表示設定・黒く塗る区域。受付役の config/layout.json に保存する ----
+function ensureSurfaceElement(i){
+  const id='surface'+i;
+  let el=$(id);
+  if(!el){el=document.createElement('canvas');el.id=id;el.className='extra';el.width=W;el.height=H;document.body.insertBefore(el,$('masks'))}
+  if(!surfaceList.includes(id))surfaceList.push(id);
+  return el;
+}
+function updateLayoutUI(){
+  for(const b of document.querySelectorAll('[data-faces]')){
+    b.setAttribute('aria-pressed',String(Number(b.dataset.faces)===surfaceList.length));
+  }
+  $('edges').setAttribute('aria-pressed',String(edgeOn));
+  $('edges').textContent=edgeOn?'フチの光：入':'フチの光：切';
+  $('replyToggle').setAttribute('aria-pressed',String(replyOn));
+  $('replyToggle').textContent=replyOn?'返事の文字：入':'返事の文字：切';
+  $('reply').classList.toggle('off',!replyOn);
+  if(!replyOn)$('reply').classList.remove('on');
+}
+function saveLayout(immediate=false){
+  clearTimeout(saveT);
+  const run=()=>{
+    const body={
+      count:surfaceList.length,
+      edges:edgeOn,
+      reply:replyOn,
+      surfaces:mapper?mapper.getLayout():layout.surfaces,
+      masks:layout.masks,
+    };
+    fetch('/api/layout',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>{});
+  };
+  if(immediate)run();else saveT=setTimeout(run,500);
+}
+function setSurfaceCount(n,{reset=true,autoEdges=true}={}){
+  n=Math.min(6,Math.max(1,Math.round(Number(n)||1)));
+  while(surfaceList.length>n){
+    const id=surfaceList.pop(),el=$(id);
+    if(el){if(mapper&&mapper.removeLayer)mapper.removeLayer(el);el.remove()}
+  }
+  for(let i=surfaceList.length+1;i<=n;i++){
+    const el=ensureSurfaceElement(i);
+    if(mapper&&mapper.addLayer)mapper.addLayer(el);
+  }
+  if(reset&&mapper)mapper.setLayout(defaultSurfaceQuads(n,W,H));
+  if(autoEdges)edgeOn=n>=2;
+  updateLayoutUI();
+  saveLayout(true);
+}
+function setCalibrate(on){
+  if(on&&maskEdit){maskEdit=false;draft=[];mk2.classList.remove('edit');drawMasks()}
+  if(mapper&&mapper.setConfigEnabled)mapper.setConfigEnabled(!!on);
+  const active=!!(mapper&&mapper.configActive);
+  $('calibHint').hidden=!active;
+  $('calib').setAttribute('aria-pressed',String(active));
+}
+try{layout={...layout,...await (await fetch('/api/layout')).json()}}catch(e){}
+layout.count=Math.min(6,Math.max(1,Number(layout.count)||1));
+edgeOn=!!layout.edges;
+replyOn=layout.reply!==false;
+for(let i=2;i<=layout.count;i++)ensureSurfaceElement(i);
 try{
   const {Maptastic}=await import("/vendor/maptastic/maptastic.js");
-  mapper=new Maptastic({layers:surfaceList,autoSave:false,autoLoad:false,crosshairs:true,labels:surfaceList.length>1,onchange:saveLayout});
-  let saved=layout.surfaces;
+  mapper=new Maptastic({layers:surfaceList,autoSave:false,autoLoad:false,crosshairs:true,labels:false,onchange:()=>saveLayout()});
+  let saved=Array.isArray(layout.surfaces)?layout.surfaces:[];
   // 前の版でこのブラウザに残した補正があれば、受付役へ移す
-  if(!saved.length){try{saved=JSON.parse(localStorage.getItem('maptastic.layers')||'[]')}catch(e){saved=[]}if(saved.length)setTimeout(saveLayout,1000)}
-  if(saved.length)mapper.setLayout(saved.filter(l=>surfaceList.includes(l.id)));
+  if(!saved.length){try{saved=JSON.parse(localStorage.getItem('maptastic.layers')||'[]')}catch(e){saved=[]}if(saved.length)setTimeout(()=>saveLayout(),1000)}
+  const defaults=defaultSurfaceQuads(layout.count,W,H);
+  const savedById=new Map(saved.filter(l=>l&&l.id).map(l=>[l.id,l]));
+  mapper.setLayout(defaults.map(d=>savedById.get(d.id)||d));
 }catch(e){console.warn('maptastic を読み込めませんでした',e)}
+updateLayoutUI();
+
+for(const b of document.querySelectorAll('[data-faces]')){
+  b.onclick=()=>{const n=Number(b.dataset.faces);if(n!==surfaceList.length)setSurfaceCount(n);b.blur()};
+}
+$('edges').onclick=e=>{edgeOn=!edgeOn;updateLayoutUI();saveLayout(true);e.currentTarget.blur()};
+$('replyToggle').onclick=e=>{replyOn=!replyOn;updateLayoutUI();saveLayout(true);e.currentTarget.blur()};
+$('calib').onclick=e=>{setCalibrate(!(mapper&&mapper.configActive));e.currentTarget.blur()};
+$('resetLayout').onclick=e=>{if(mapper)mapper.setLayout(defaultSurfaceQuads(surfaceList.length,W,H));saveLayout(true);e.currentTarget.blur()};
+
 // ---- 展示用（?auto=1）: 操作板を隠し、カメラと音を自動で始める ----
 if(AUTO){
   document.body.classList.add('auto');$('panel').classList.add('hide');
@@ -356,14 +549,19 @@ function maskKey(e){
 drawMasks();addEventListener('resize',drawMasks);
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT')return;
+  if(mapper&&mapper.configActive){
+    if(e.key==='m'||e.key==='M'||e.key==='Escape'){e.preventDefault();setCalibrate(false)}
+    return;
+  }
   if(e.key==='k'||e.key==='K'){maskEdit=!maskEdit;draft=[];mk2.classList.toggle('edit',maskEdit);drawMasks();return}
   if(maskEdit){maskKey(e);return}
   if(e.key==='h'||e.key==='H')$('panel').classList.toggle('hide');
   if(e.key==='q'||e.key==='Q')toggleQr();
   if(e.key==='c'||e.key==='C')setCamView(!camOn);
+  if(e.key==='e'||e.key==='E'){edgeOn=!edgeOn;updateLayoutUI();saveLayout(true)}
+  if(e.key==='t'||e.key==='T'){replyOn=!replyOn;updateLayoutUI();saveLayout(true)}
   if(e.key==='f'||e.key==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
-  // M は Maptastic 自身の Shift+Space と同じ働き
-  if((e.key==='m'||e.key==='M')&&mapper&&mapper.setConfigEnabled){mapper._mOn=!mapper._mOn;mapper.setConfigEnabled(mapper._mOn)}
+  if((e.key==='m'||e.key==='M')&&mapper&&mapper.setConfigEnabled){setCalibrate(true)}
 });
 </script>
 </body>
