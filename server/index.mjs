@@ -29,6 +29,8 @@ const ROUTES = [
   ['/shared/', path.join(root, 'shared')],
   ['/vendor/maptastic/', path.join(root, 'node_modules/maptastic/src')],
   ['/vendor/acorn/', path.join(root, 'node_modules/acorn/dist')],
+  ['/vendor/three/', path.join(root, 'node_modules/three/build')],
+  ['/vendor/matter/', path.join(root, 'node_modules/matter-js/build')],
   ['/', path.join(root, 'stage')],
 ];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
@@ -89,15 +91,16 @@ async function sendMedia(req, res, p) {
   if (!file.startsWith(mediaDir + path.sep) || !type) { res.writeHead(403).end(); return; }
   const st = await stat(file).catch(() => null);
   if (!st?.isFile()) { res.writeHead(404).end(); return; }
+  const extra = type === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Content-Type-Options': 'nosniff' } : {};
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const start = m[1] ? Number(m[1]) : Math.max(0, st.size - Number(m[2]));
     const end = m[1] && m[2] ? Math.min(Number(m[2]), st.size - 1) : st.size - 1;
     if (start > end || start >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }).end(); return; }
-    res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
+    res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, ...extra });
     createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
   } else {
-    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size });
+    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size, ...extra });
     createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
 }

@@ -10,4 +10,6 @@
 | [acorn](https://github.com/acornjs/acorn) | 新しい場面の動きの書き方を確かめる | MIT | npm |
 | [node-qrcode](https://github.com/soldair/node-qrcode) | スマホ参加の QR コード | MIT | npm |
 | [zod](https://github.com/colinhacks/zod) | 道具の入力の形 | MIT | npm |
+| [Three.js](https://threejs.org/) 0.188.0 | 伸縮イラストのメッシュ描画 | MIT | npm |
+| [Matter.js](https://brm.io/matter-js/) 0.20.0 | 伸縮イラストの軟体バネ物理 | MIT | npm |
 | [MapMap](https://mapmapteam.github.io/) | 動画の投影（使うときだけ） | GPL（同梱せず、外から合図を送るだけ） | 利用者が別に入れる |

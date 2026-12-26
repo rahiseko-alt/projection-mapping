@@ -5,7 +5,7 @@ import path from 'node:path';
 
 export const MEDIA_TYPES = {
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
-  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml',
 };
 export const MAX_MEDIA_BYTES = 500 * 1024 * 1024;
 const FOLDER = /^[a-z][a-z0-9]{1,15}$/;

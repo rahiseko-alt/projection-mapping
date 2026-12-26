@@ -27,7 +27,9 @@ video{display:none}
 #panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 #panel .seg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 #panel .seg span{color:var(--mute);font-size:13px}
-button,input{font:inherit}
+#panel .seg[hidden]{display:none}
+button,input,select{font:inherit}
+#panel select{min-height:36px;max-width:100%;padding:0 10px;border-radius:18px;border:1px solid var(--line);background:#0b0d12;color:var(--ink);font-size:13px}
 #panel button{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#1b1f27;color:var(--ink);cursor:pointer}
 #panel .seg button{min-height:34px;padding:0 10px;font-size:13px}
 #panel button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc)}
@@ -62,7 +64,7 @@ body.auto{cursor:none}
   <p>状態：<b id="st">停止中</b>　／　人：<b id="people">0</b>　手：<b id="hands">0</b>　場面：<b id="formName">漂う群れ</b></p>
   <p>受付役：<b id="link">未接続</b>　声：<b id="voice">止まっている</b>　スマホ：<b id="phones">0</b></p>
   <p>カメラを起動する前は、マウスや指が手の代わりになります（押すと光がはじける）</p>
-  <p>M 位置合わせ（M か Esc で終了）　E フチの光　T 文字　K 黒く塗る　Q QR　C カメラ　H 操作板　F 全画面</p>
+  <p>M 位置合わせ　I イラスト（R 形を戻す）　E フチの光　T 文字　K 黒く塗る　Q QR　C カメラ　H 操作板　F 全画面</p>
   <div class="seg" role="group" aria-label="投影面の数">
     <span>投影面：</span>
     <button type="button" data-faces="1" aria-pressed="false">1面</button>
@@ -82,14 +84,23 @@ body.auto{cursor:none}
     <button id="body" type="button" aria-pressed="true">人の形をよける</button>
     <button id="edges" type="button" aria-pressed="false">フチの光：切</button>
     <button id="replyToggle" type="button" aria-pressed="true">返事の文字：入</button>
+    <button id="illustToggle" type="button" aria-pressed="false">イラストを伸ばす</button>
     <button id="calib" type="button" aria-pressed="false">位置合わせ(M)</button>
     <button id="resetLayout" type="button">配置をやり直す</button>
     <label style="display:flex;align-items:center;gap:6px;color:var(--mute)">背景<input id="bgo" type="range" min="0" max="1" step="0.05" value="0.55" style="flex:0 0 90px;height:auto;padding:0"></label>
     <label style="display:flex;align-items:center;gap:6px;color:var(--mute)">音量<input id="vol" type="range" min="0" max="1" step="0.05" value="0.5" style="flex:0 0 110px;height:auto;padding:0"></label>
   </div>
+  <div id="illustBar" class="seg" hidden role="group" aria-label="イラスト伸縮の設定">
+    <select id="illustSelect" aria-label="イラストを選ぶ"></select>
+    <button id="pickIllust" type="button">画像を選ぶ</button>
+    <input id="illustFile" type="file" accept="image/*" hidden>
+    <button id="stretchMode" type="button" aria-pressed="false">ゴム（戻る）</button>
+    <button id="resetIllust" type="button">形を戻す</button>
+  </div>
   <form class="row" id="talk"><input id="msg" maxlength="80" autocomplete="off" placeholder="光に話しかける（試し用）" aria-label="光に話しかける"><button type="submit">送る</button></form>
   <p id="err" hidden></p>
 </div>
+<script src="/vendor/matter/matter.min.js"></script>
 <script type="importmap">{"imports":{"acorn":"/vendor/acorn/acorn.mjs"}}</script>
 <script type="module">
 import {FORMS,sanitizeScene,pickByKeyword,registerForm} from "/shared/scene.mjs";
@@ -100,6 +111,9 @@ import {pickMedia} from "/shared/media.mjs";
 import {createListener,speedBoost} from "/shared/listen.mjs";
 import {buildField,sample,pushOut,GRID} from "/shared/silhouette.mjs";
 import {surfaceSpecs,defaultSurfaceQuads} from "/shared/layout.mjs";
+import {detectHandGrab} from "/shared/stretch.mjs";
+import {BUILTIN_ILLUSTS} from "/illusts.mjs";
+import {createStretchView} from "/stretch-view.mjs";
 const audio=createAudio(),SOUNDS={};
 const MOVES=Object.fromEntries(BUILTIN_FORMS.map(f=>[f.id,f]));
 // 新しく作った場面を受付役から受け取り、同じ確かめ方を通ったものだけを使う
@@ -112,6 +126,9 @@ const cv=$('stage'),video=$('cam');
 const master=document.createElement('canvas'),ctx=master.getContext('2d');
 let mapper=null,layout={count:1,edges:false,reply:true,surfaces:[],masks:[]},saveT=null;
 let edgeOn=false,replyOn=true,edgePulse=0;
+let illustOn=false,stretchView=null,stretchMode='rubber',lastStepT=performance.now();
+const pointers=new Map();
+let hoverHand=null,customIllusts=[],mediaIllusts=[],currentIllustUrl=BUILTIN_ILLUSTS[0].url;
 function pulseEdge(v=1){edgePulse=Math.max(edgePulse,v)}
 const S={form:'swarm',colors:['#7fe3d0','#3aa8c1','#e8fff9'],speed:1,count:550};
 const history=[];
@@ -119,7 +136,7 @@ let W=0,H=0,parts=[],showShadow=false,hands=null,pose=null,lastVT=-1,fists=[fals
 const auto={t:0};
 
 // ---- 画面の大きさ ----
-function resize(){W=innerWidth;H=innerHeight;master.width=W;master.height=H}
+function resize(){W=innerWidth;H=innerHeight;master.width=W;master.height=H;if(stretchView)stretchView.resize(W,H)}
 addEventListener('resize',resize);resize();
 
 // ---- 粒 ----
@@ -180,11 +197,9 @@ function onVision(m){
   busy=false;
   lastLm=m.hands;
   targets=m.hands.map((lm,i)=>{
-    const P=j=>({x:lm[j][0],y:lm[j][1]});
-    const tip=coverMap(lm[8][0],lm[8][1]),w=P(0),mm=P(9),palm=Math.hypot(w.x-mm.x,w.y-mm.y)+1e-3;
-    const fist=[8,12,16,20].filter(j=>Math.hypot(lm[j][0]-w.x,lm[j][1]-w.y)<palm*1.25).length>=3;
-    if(fist&&!fists[i]){burst(tip);audio.chime();send({type:'gesture',kind:'fist'})}
-    fists[i]=fist;return{...tip,fist};
+    const g=detectHandGrab(lm,coverMap);
+    if(g.fist&&!fists[i]){burst(g);audio.chime();send({type:'gesture',kind:'fist'})}
+    fists[i]=g.fist;return{id:'hand'+i,...g};
   });
   if(m.people!==null){people=m.people;audio.setPresence(people)}
   if(m.body!==undefined)body=bodyOn?m.body:null;
@@ -200,21 +215,45 @@ function drawCamView(){
   for(let i=0;i<lastLm.length;i++){
     const lm=lastLm[i];cctx.fillStyle='#7fe3d0';
     for(const [x,y] of lm){cctx.beginPath();cctx.arc((1-x)*w,y*h,2.5,0,6.283);cctx.fill()}
-    const [tx,ty]=lm[8];cctx.strokeStyle=fists[i]?'#ff6b6b':'#ffe066';cctx.lineWidth=3;cctx.beginPath();cctx.arc((1-tx)*w,ty*h,9,0,6.283);cctx.stroke();
+    const [tx,ty]=lm[8];const grabbing=targets[i]&&targets[i].grab;cctx.strokeStyle=grabbing?'#ff6b6b':'#ffe066';cctx.lineWidth=3;cctx.beginPath();cctx.arc((1-tx)*w,ty*h,9,0,6.283);cctx.stroke();
   }
   cctx.fillStyle='rgba(0,0,0,.55)';cctx.fillRect(0,h-22,w,22);cctx.fillStyle='#fff';cctx.font='13px sans-serif';
-  cctx.fillText(lastLm.length?`手を${lastLm.length}つ発見（黄＝指先 赤＝握った）`:'手が見つかりません',8,h-7);
+  cctx.fillText(lastLm.length?`手を${lastLm.length}つ発見（黄＝開く 赤＝つまむ/握る）`:'手が見つかりません',8,h-7);
 }
 // 光の側にも、手を見つけた場所に輪を出す（小窓を出しているときだけ）
 function drawAim(){
   if(!camOn)return;
-  for(const t of targets){ctx.strokeStyle=t.fist?'#ff6b6b':'#ffe066';ctx.lineWidth=2;ctx.beginPath();ctx.arc(t.x,t.y,26,0,6.283);ctx.stroke()}
+  for(const t of targets){ctx.strokeStyle=t.grab||t.fist?'#ff6b6b':'#ffe066';ctx.lineWidth=2;ctx.beginPath();ctx.arc(t.x,t.y,26,0,6.283);ctx.stroke()}
 }
-// カメラを起動していないときは、マウスや指が手の代わりになる（押すと「握る」）
+// カメラを起動していないときは、マウスや指が手の代わりになる（押すと「握る／つまむ」）
 const surface=$('surface');
 function ignorePointer(e){return hands||maskEdit||!!(mapper&&mapper.configActive)||!!(e.target&&e.target.closest&&e.target.closest('#panel'))}
-addEventListener('pointermove',e=>{if(ignorePointer(e))return;targets=[{x:e.clientX,y:e.clientY,fist:e.buttons>0}];clearTimeout(surface._t);surface._t=setTimeout(()=>{if(!hands)targets=[]},1500)});
-addEventListener('pointerdown',e=>{if(ignorePointer(e))return;const f={x:e.clientX,y:e.clientY};targets=[{...f,fist:true}];burst(f);audio.chime();send({type:'gesture',kind:'fist'})});
+addEventListener('pointermove',e=>{
+  if(ignorePointer(e)){hoverHand=null;return}
+  if(pointers.has(e.pointerId))pointers.set(e.pointerId,{id:'p'+e.pointerId,x:e.clientX,y:e.clientY,grab:true});
+  else hoverHand={id:'hover',x:e.clientX,y:e.clientY,grab:false};
+  targets=[{id:'p'+e.pointerId,x:e.clientX,y:e.clientY,fist:e.buttons>0,grab:e.buttons>0}];
+  clearTimeout(surface._t);surface._t=setTimeout(()=>{if(!hands&&!pointers.size){targets=[];hoverHand=null}},1500);
+});
+addEventListener('pointerdown',e=>{
+  if(ignorePointer(e))return;
+  const f={x:e.clientX,y:e.clientY};
+  if(pointers.size<2||pointers.has(e.pointerId))pointers.set(e.pointerId,{id:'p'+e.pointerId,...f,grab:true});
+  targets=[{id:'p'+e.pointerId,...f,fist:true,grab:true}];
+  if(!illustOn){burst(f);audio.chime();send({type:'gesture',kind:'fist'})}
+});
+function releasePointer(e){
+  pointers.delete(e.pointerId);
+  if(!hands&&!pointers.size)targets=[{id:'p'+e.pointerId,x:e.clientX,y:e.clientY,fist:false,grab:false}];
+}
+addEventListener('pointerup',releasePointer);
+addEventListener('pointercancel',releasePointer);
+addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault()});
+addEventListener('drop',e=>{
+  const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
+  if(!f||!f.type||!f.type.startsWith('image/'))return;
+  e.preventDefault();addCustomIllustFile(f);
+});
 // ---- 背景の素材（media/<場面>/ の動画・画像） ----
 let MEDIA={},mediaN=0,mediaUrl=null;
 async function refreshMedia(){try{MEDIA=await (await fetch('/api/media')).json()}catch(e){MEDIA={}}}
@@ -420,10 +459,14 @@ function focusFor(i){
 }
 function step(){
   detect();
-  ctx.globalCompositeOperation='destination-out';ctx.fillStyle='rgba(0,0,0,.2)';ctx.fillRect(0,0,W,H);ctx.globalCompositeOperation='source-over';
+  const nowMs=performance.now(),dtMs=Math.min(16.666,Math.max(4,nowMs-lastStepT));lastStepT=nowMs;
+  if(illustOn){ctx.clearRect(0,0,W,H)}
+  else{ctx.globalCompositeOperation='destination-out';ctx.fillStyle='rgba(0,0,0,.2)';ctx.fillRect(0,0,W,H);ctx.globalCompositeOperation='source-over'}
   if(showShadow&&video.readyState>=2){const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(W/vw,H/vh);ctx.save();ctx.globalAlpha=.12;ctx.translate(W,0);ctx.scale(-1,1);ctx.drawImage(video,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s);ctx.restore()}
   listenStep();
-  const sp=S.speed*speedBoost(earEnergy),t=performance.now()/1000;
+  const sp=S.speed*speedBoost(earEnergy),t=nowMs/1000;
+  ctx.save();
+  if(illustOn)ctx.globalAlpha=0.35;
   for(let i=0;i<parts.length;i++){
     const p=parts[i],f=focusFor(i),dx=f.x-p.x,dy=f.y-p.y,d=Math.hypot(dx,dy)+.01;
     const form=MOVES[S.form]||MOVES.swarm;
@@ -432,6 +475,12 @@ function step(){
     advance(p,form,W,H);
     ctx.fillStyle=p.c;
     if(form.draw==='streak')ctx.fillRect(p.x,p.y,1.2,4+p.k*5);else{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.283);ctx.fill()}
+  }
+  ctx.restore();
+  if(illustOn&&stretchView){
+    const activeHands=hands?targets:[...pointers.values(),...(hoverHand&&!pointers.size?[hoverHand]:[])];
+    const sr=stretchView.updateAndDraw(ctx,W,H,activeHands,dtMs);
+    if(sr.activeGrabs>0&&sr.maxDisplacement>35)pulseEdge(0.4);
   }
   drawAim();drawCamView();
   renderSurfaces(t,sp);
@@ -519,6 +568,74 @@ $('replyToggle').onclick=e=>{replyOn=!replyOn;updateLayoutUI();saveLayout(true);
 $('calib').onclick=e=>{setCalibrate(!(mapper&&mapper.configActive));e.currentTarget.blur()};
 $('resetLayout').onclick=e=>{if(mapper)mapper.setLayout(defaultSurfaceQuads(surfaceList.length,W,H));saveLayout(true);e.currentTarget.blur()};
 
+// ---- イラスト伸縮（Three.js メッシュ ＋ Matter.js 軟体バネ物理） ----
+function updateIllustUI(){
+  $('illustToggle').setAttribute('aria-pressed',String(illustOn));
+  $('illustToggle').textContent=illustOn?'イラスト：入':'イラストを伸ばす';
+  $('illustBar').hidden=!illustOn;
+  const clay=stretchMode==='clay';
+  $('stretchMode').setAttribute('aria-pressed',String(clay));
+  $('stretchMode').textContent=clay?'粘土（残す）':'ゴム（戻る）';
+}
+function populateIllustSelect(){
+  const sel=$('illustSelect');
+  sel.innerHTML='';
+  const all=[...BUILTIN_ILLUSTS,...mediaIllusts,...customIllusts];
+  for(const item of all){
+    const opt=document.createElement('option');
+    opt.value=item.url;opt.textContent=item.name;
+    if(item.url===currentIllustUrl)opt.selected=true;
+    sel.appendChild(opt);
+  }
+}
+async function refreshIllustMedia(){
+  await refreshMedia();
+  const list=Array.isArray(MEDIA.illust)?MEDIA.illust.filter(it=>it.kind==='image'):[];
+  mediaIllusts=list.map(it=>({id:'m:'+it.url,name:'📁 '+decodeURIComponent(it.url.split('/').pop()),url:it.url}));
+  populateIllustSelect();
+}
+function ensureStretchView(){
+  if(stretchView)return stretchView;
+  if(!window.Matter){const err=$('err');err.hidden=false;err.textContent='物理エンジン（Matter.js）を読み込めませんでした';return null}
+  stretchView=createStretchView({Matter:window.Matter,cols:13,rows:13});
+  stretchView.resize(W,H);
+  stretchView.setMode(stretchMode);
+  return stretchView;
+}
+async function selectIllust(url){
+  currentIllustUrl=url;
+  populateIllustSelect();
+  const v=ensureStretchView();
+  if(!v)return;
+  try{await v.loadImage(url)}catch(e){const err=$('err');err.hidden=false;err.textContent='イラストを読み込めませんでした'}
+}
+async function setIllustOn(on){
+  illustOn=!!on;
+  if(!illustOn)pointers.clear();
+  updateIllustUI();
+  if(illustOn){
+    await refreshIllustMedia();
+    await selectIllust(currentIllustUrl);
+  }
+}
+async function addCustomIllustFile(file){
+  const url=URL.createObjectURL(file);
+  const name=file.name||'選んだ画像';
+  customIllusts.push({id:'u:'+customIllusts.length,name,url});
+  currentIllustUrl=url;
+  illustOn=true;
+  updateIllustUI();
+  await selectIllust(url);
+}
+populateIllustSelect();
+updateIllustUI();
+$('illustToggle').onclick=e=>{setIllustOn(!illustOn);e.currentTarget.blur()};
+$('illustSelect').onchange=e=>{selectIllust(e.target.value);e.target.blur()};
+$('pickIllust').onclick=e=>{$('illustFile').click();e.currentTarget.blur()};
+$('illustFile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)addCustomIllustFile(f);e.target.value=''};
+$('stretchMode').onclick=e=>{stretchMode=stretchMode==='clay'?'rubber':'clay';if(stretchView)stretchView.setMode(stretchMode);updateIllustUI();e.currentTarget.blur()};
+$('resetIllust').onclick=e=>{if(stretchView)stretchView.reset();e.currentTarget.blur()};
+
 // ---- 展示用（?auto=1）: 操作板を隠し、カメラと音を自動で始める ----
 if(AUTO){
   document.body.classList.add('auto');$('panel').classList.add('hide');
@@ -548,7 +665,7 @@ function maskKey(e){
 }
 drawMasks();addEventListener('resize',drawMasks);
 addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT')return;
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
   if(mapper&&mapper.configActive){
     if(e.key==='m'||e.key==='M'||e.key==='Escape'){e.preventDefault();setCalibrate(false)}
     return;
@@ -558,6 +675,8 @@ addEventListener('keydown',e=>{
   if(e.key==='h'||e.key==='H')$('panel').classList.toggle('hide');
   if(e.key==='q'||e.key==='Q')toggleQr();
   if(e.key==='c'||e.key==='C')setCamView(!camOn);
+  if(e.key==='i'||e.key==='I')setIllustOn(!illustOn);
+  if((e.key==='r'||e.key==='R')&&illustOn&&stretchView)stretchView.reset();
   if(e.key==='e'||e.key==='E'){edgeOn=!edgeOn;updateLayoutUI();saveLayout(true)}
   if(e.key==='t'||e.key==='T'){replyOn=!replyOn;updateLayoutUI();saveLayout(true)}
   if(e.key==='f'||e.key==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
