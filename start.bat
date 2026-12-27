@@ -8,9 +8,10 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist node_modules (
-  echo 初回の準備をしています（1〜2分）...
-  call npm install
+node server/sync.mjs
+if errorlevel 1 (
+  pause
+  exit /b 1
 )
 set ISHI_OPEN=1
 call npm start
