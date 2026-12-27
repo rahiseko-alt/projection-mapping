@@ -8,11 +8,10 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node server/sync.mjs
-if errorlevel 1 (
+(
+  node server/sync.mjs || (pause & exit /b 1)
+  set "ISHI_OPEN=1"
+  node server/index.mjs
   pause
-  exit /b 1
+  exit /b
 )
-set ISHI_OPEN=1
-call npm start
-pause

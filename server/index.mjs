@@ -19,9 +19,9 @@ import { loadLearned, loadNotes, loadPresetOverrides, loadCustomForms } from './
 import { mergePresets } from '../shared/scene.mjs';
 import { createMapmap } from './mapmap.mjs';
 import { listMedia, MEDIA_TYPES } from './media.mjs';
-import { createReadStream, readFileSync, rmSync } from 'node:fs';
+import { createReadStream, rmSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
-import { PID_FILE_REL } from './sync.mjs';
+import { PID_FILE_REL, readPidFile } from './sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8787);
@@ -176,7 +176,7 @@ wss.on('connection', (ws) => {
 const pidFile = path.join(root, PID_FILE_REL);
 function removeOwnPid() {
   try {
-    if (readFileSync(pidFile, 'utf8').trim() === String(process.pid)) rmSync(pidFile, { force: true });
+    if (readPidFile(pidFile)?.pid === process.pid) rmSync(pidFile, { force: true });
   } catch {}
 }
 process.on('exit', removeOwnPid);
@@ -185,7 +185,7 @@ process.on('SIGTERM', () => { removeOwnPid(); process.exit(0); });
 
 server.listen(PORT, PHONE ? '0.0.0.0' : '127.0.0.1', () => {
   mkdir(path.dirname(pidFile), { recursive: true })
-    .then(() => writeFile(pidFile, String(process.pid) + '\n'))
+    .then(() => writeFile(pidFile, JSON.stringify({ pid: process.pid, port: PORT, script: 'server/index.mjs' }) + '\n'))
     .catch(() => {});
   if (PHONE) console.log(phoneUrl ? `スマホから参加: 同じ Wi-Fi で ${phoneUrl} （画面の Q で QR コードを出す）` : 'スマホから参加: Wi-Fi の住所が見つかりません');
   console.log(`意思を持つ光: http://localhost:${PORT} を Chrome で開いてください`);

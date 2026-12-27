@@ -8,14 +8,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node server/sync.mjs
-if errorlevel 1 (
-  pause
-  exit /b 1
+(
+  node server/sync.mjs || (pause & exit /b 1)
+  set "ISHI_SHOW=1"
+  node server/show.mjs
+  exit /b
 )
-set ISHI_SHOW=1
-:loop
-call npm start
-echo 止まったので、10秒後に起動し直します（やめるときはこの画面を閉じる）。
-timeout /t 10 > nul
-goto loop

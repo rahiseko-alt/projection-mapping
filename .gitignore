@@ -9,3 +9,6 @@ config/layout.json
 config/learned.json
 config/presets.json
 docs/agent/改善記録/
+config/forms/*.json
+!config/forms/aurora.json
+!config/forms/ripple.json
