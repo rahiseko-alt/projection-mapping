@@ -20,19 +20,31 @@ video{display:none}
 #reply{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);width:80%;text-align:center;font-size:4.2vmin;line-height:1.4;pointer-events:none;opacity:0;transition:opacity .8s;text-shadow:0 2px 18px #000}
 #reply.on{opacity:1}
 #reply.off{display:none}
-#panel{position:fixed;right:12px;bottom:12px;width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow-y:auto;padding:14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:14px;z-index:10}
-#panel h1{font-size:16px;margin:0 0 6px}
+#panel{position:fixed;right:12px;bottom:12px;width:min(430px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow-y:auto;padding:14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:14px;z-index:10}
+#panel .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#panel h1{font-size:16px;margin:0}
 #panel p{margin:4px 0;color:var(--mute)}
 #panel b{color:var(--ink)}
 #panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 #panel .seg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 #panel .seg span{color:var(--mute);font-size:13px}
 #panel .seg[hidden]{display:none}
+#panel .ctl{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px}
+#panel .help{display:none;color:var(--mute);font-size:12px;line-height:1.35}
+#panel.show-help .ctl{flex:1 1 100%}
+#panel.show-help .help{display:block}
+#panel.show-help .seg-wrap{display:flex;flex-direction:column;gap:3px}
+#panel .sec-title{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;font-weight:700;color:var(--acc);letter-spacing:.03em}
+#panel #morePanel{margin-top:10px;padding-top:2px;border-top:1px solid var(--line)}
+#panel #morePanel[hidden]{display:none}
+#panel .keys-note{font-size:12px;color:var(--mute);line-height:1.5;margin-top:6px}
+#panel .range-wrap{display:flex;align-items:center;gap:6px;color:var(--mute)}
 button,input,select{font:inherit}
 #panel select{min-height:36px;max-width:100%;padding:0 10px;border-radius:18px;border:1px solid var(--line);background:#0b0d12;color:var(--ink);font-size:13px}
 #panel button{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#1b1f27;color:var(--ink);cursor:pointer}
+#panel button.compact{min-height:32px;padding:0 10px;font-size:12px}
 #panel .seg button{min-height:34px;padding:0 10px;font-size:13px}
-#panel button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc)}
+#panel button[aria-pressed="true"],#panel button[aria-expanded="true"]{border-color:var(--acc);color:var(--acc)}
 #panel button.main{background:var(--acc);color:#05201b;border:0;font-weight:700}
 #panel input{flex:1 1 200px;height:40px;border-radius:20px;border:1px solid var(--line);background:#0b0d12;color:var(--ink);padding:0 14px}
 #panel.hide{display:none}
@@ -60,45 +72,68 @@ body.auto{cursor:none}
 <div id="night"></div>
 <div id="calibHint" role="status" aria-live="polite" hidden>位置合わせ中：白い丸を箱の角にドラッグ ／ M または Esc で完了</div>
 <div id="panel">
-  <h1>意思を持つ光</h1>
+  <div class="panel-head">
+    <h1>意思を持つ光</h1>
+    <button id="helpToggle" class="compact" type="button" aria-pressed="false" title="各ボタンの下に短い説明を出したり隠したりします">説明を表示</button>
+  </div>
   <p>状態：<b id="st">停止中</b>　／　人：<b id="people">0</b>　手：<b id="hands">0</b>　場面：<b id="formName">漂う群れ</b></p>
   <p>受付役：<b id="link">未接続</b>　声：<b id="voice">止まっている</b>　スマホ：<b id="phones">0</b></p>
   <p>カメラを起動する前は、マウスや指が手の代わりになります（押すと光がはじける）</p>
-  <p>M 位置合わせ　I イラスト（R 形を戻す）　E フチの光　T 文字　K 黒く塗る　Q QR　C カメラ　H 操作板　F 全画面</p>
-  <div class="seg" role="group" aria-label="投影面の数">
-    <span>投影面：</span>
-    <button type="button" data-faces="1" aria-pressed="false">1面</button>
-    <button type="button" data-faces="2" aria-pressed="false">2面</button>
-    <button type="button" data-faces="3" aria-pressed="false">箱(3面)</button>
-    <button type="button" data-faces="4" aria-pressed="false">4面</button>
-    <button type="button" data-faces="5" aria-pressed="false">5面</button>
-    <button type="button" data-faces="6" aria-pressed="false">6面</button>
+  <div class="seg-wrap">
+    <div class="seg" role="group" aria-label="投影面の数">
+      <span>投影面：</span>
+      <button type="button" data-faces="1" aria-pressed="false" title="壁1面に大きく映します">1面</button>
+      <button type="button" data-faces="2" aria-pressed="false" title="2つの投影面に分けて映します">2面</button>
+      <button type="button" data-faces="3" aria-pressed="false" title="段ボール箱の上面・左面・右面に立体展開します">箱(3面)</button>
+      <button type="button" data-faces="4" aria-pressed="false" title="4つの投影面に分けて映します">4面</button>
+      <button type="button" data-faces="5" aria-pressed="false" title="箱3面＋2面に分けて映します">5面</button>
+      <button type="button" data-faces="6" aria-pressed="false" title="箱2個ぶん（6面）に分けて映します">6面</button>
+    </div>
+    <span class="help">壁1面か、段ボール箱（3面など）に立体展開する面の数を選びます</span>
   </div>
   <div class="row">
-    <button class="main" id="go" type="button">カメラを起動して始める</button>
-    <button id="mic" type="button">声を聞く</button>
-    <button id="camv" type="button" aria-pressed="false">カメラの映り</button>
-    <button id="shadow" type="button" aria-pressed="false">影を表示</button>
-    <button id="snd" type="button" aria-pressed="false">音を鳴らす</button>
-    <button id="ear" type="button" aria-pressed="false">周りの音に反応</button>
-    <button id="body" type="button" aria-pressed="true">人の形をよける</button>
-    <button id="edges" type="button" aria-pressed="false">フチの光：切</button>
-    <button id="replyToggle" type="button" aria-pressed="true">返事の文字：入</button>
-    <button id="illustToggle" type="button" aria-pressed="false">イラストを伸ばす</button>
-    <button id="calib" type="button" aria-pressed="false">位置合わせ(M)</button>
-    <button id="resetLayout" type="button">配置をやり直す</button>
-    <label style="display:flex;align-items:center;gap:6px;color:var(--mute)">背景<input id="bgo" type="range" min="0" max="1" step="0.05" value="0.55" style="flex:0 0 90px;height:auto;padding:0"></label>
-    <label style="display:flex;align-items:center;gap:6px;color:var(--mute)">音量<input id="vol" type="range" min="0" max="1" step="0.05" value="0.5" style="flex:0 0 110px;height:auto;padding:0"></label>
+    <div class="ctl"><button class="main" id="go" type="button" title="カメラで手や人の動きを読み取り始めます">カメラを起動して始める</button><span class="help">カメラを使って、手や体の動きに光を反応させます</span></div>
+    <div class="ctl"><button id="snd" type="button" aria-pressed="false" title="場面に合った音を出したり止めたりします">音を鳴らす</button><span class="help">いまの場面に合った音のオン／オフを切り替えます</span></div>
+    <div class="ctl"><button id="illustToggle" type="button" aria-pressed="false" title="手やマウスで引っ張って伸ばせる伸縮イラストを出します">イラストを伸ばす</button><span class="help">手やマウスで引っ張って伸ばせる伸縮イラストを出します</span></div>
+    <div class="ctl"><button id="calib" type="button" aria-pressed="false" title="白い丸をドラッグして投影面を箱や壁の角に合わせます（M）">位置合わせ(M)</button><span class="help">白い丸を箱や壁の角へ動かして、映る位置を合わせます（M／Escで完了）</span></div>
   </div>
   <div id="illustBar" class="seg" hidden role="group" aria-label="イラスト伸縮の設定">
-    <select id="illustSelect" aria-label="イラストを選ぶ"></select>
-    <button id="pickIllust" type="button">画像を選ぶ</button>
+    <select id="illustSelect" aria-label="イラストを選ぶ" title="表示する伸縮イラストを選びます"></select>
+    <button id="pickIllust" type="button" title="パソコン内の画像ファイルを選びます">画像を選ぶ</button>
     <input id="illustFile" type="file" accept="image/*" hidden>
-    <button id="stretchMode" type="button" aria-pressed="false">ゴム（戻る）</button>
-    <button id="resetIllust" type="button">形を戻す</button>
+    <button id="stretchMode" type="button" aria-pressed="false" title="離すと戻る「ゴム」と形を残す「粘土」を切り替えます">ゴム（戻る）</button>
+    <button id="resetIllust" type="button" title="伸ばしたイラストを元の形に戻します（R）">形を戻す</button>
   </div>
-  <form class="row" id="talk"><input id="msg" maxlength="80" autocomplete="off" placeholder="光に話しかける（試し用）" aria-label="光に話しかける"><button type="submit">送る</button></form>
+  <form class="row" id="talk"><input id="msg" maxlength="80" autocomplete="off" placeholder="光に話しかける（試し用）" aria-label="光に話しかける" title="言葉を入力して場面を変え、光から返事をもらいます"><button type="submit" title="入力した言葉を光に送ります">送る</button></form>
   <p id="err" hidden></p>
+  <div class="row">
+    <div class="ctl"><button id="moreToggle" type="button" aria-controls="morePanel" aria-expanded="false" title="細かい調整や追加の切り替えボタンを開閉します">くわしい設定を開く</button><span class="help">箱の調整・マイク・スマホQR・影などの細かい設定を開きます</span></div>
+  </div>
+  <div id="morePanel" hidden>
+    <div class="sec-title">映し方・箱の調整</div>
+    <div class="row">
+      <div class="ctl"><button id="resetLayout" type="button" title="投影面の数や黒く塗る区域は残し、四隅の位置だけ見取り図に戻します">角の位置だけ戻す</button><span class="help">面の数や黒く塗る区域は残し、四隅の位置だけ見取り図に戻します</span></div>
+      <div class="ctl"><button id="maskEditBtn" type="button" aria-pressed="false" title="扉や窓など光を当てたくない範囲を黒く塗る編集を始めます（K）">黒く塗る区域(K)</button><span class="help">角を順にクリックしてEnterで閉じ、光を当てたくない所を黒く抜きます</span></div>
+      <div class="ctl"><button id="edges" type="button" aria-pressed="false" title="箱の辺に沿ったフチの光のオン／オフを切り替えます（E）">フチの光：切</button><span class="help">投影面の輪郭を光らせ、動きや拍手に合わせて走らせます</span></div>
+      <div class="ctl"><button id="replyToggle" type="button" aria-pressed="true" title="中央に出る光からの返事の文字をオン／オフします（T）">返事の文字：入</button><span class="help">光が返す短い言葉の表示をオン／オフします</span></div>
+      <div class="ctl"><label class="range-wrap">背景<input id="bgo" type="range" min="0" max="1" step="0.05" value="0.55" style="flex:0 0 90px;height:auto;padding:0" title="背景に映す画像・動画の濃さを変えます"></label><span class="help">media フォルダに入れた背景の画像・動画の濃さを変えます</span></div>
+    </div>
+    <div class="sec-title">声・音・スマホ</div>
+    <div class="row">
+      <div class="ctl"><button id="mic" type="button" aria-pressed="false" title="マイクから話しかけた声で場面を切り替えます">声を聞く</button><span class="help">マイクで声を聞き取り、話した言葉で場面を変えます</span></div>
+      <div class="ctl"><button id="ear" type="button" aria-pressed="false" title="拍手や周りの音のにぎやかさに光を反応させます">周りの音に反応</button><span class="help">拍手で光がはじけ、にぎやかだと動きが速くなります</span></div>
+      <div class="ctl"><label class="range-wrap">音量<input id="vol" type="range" min="0" max="1" step="0.05" value="0.5" style="flex:0 0 110px;height:auto;padding:0" title="音の大きさを調整します"></label><span class="help">光に合わせて鳴る音の大きさを調整します</span></div>
+      <div class="ctl"><button id="qrToggle" type="button" aria-pressed="false" title="スマホ参加用のQRコードを画面左下に出します（Q）">QRコード(Q)</button><span class="help">スマホから参加するQRコードを歪みの外（左下）に出します</span></div>
+    </div>
+    <div class="sec-title">カメラの確認・表示</div>
+    <div class="row">
+      <div class="ctl"><button id="camv" type="button" aria-pressed="false" title="左上にカメラ映像と手の認識位置の小窓を出します（C）">カメラの映り</button><span class="help">カメラがどう映り、手をどこに見つけたかを左上に表示します</span></div>
+      <div class="ctl"><button id="shadow" type="button" aria-pressed="false" title="光の奥に自分のシルエットを薄く重ねます">影を表示</button><span class="help">光の奥にカメラから見た自分の影を薄く重ねます</span></div>
+      <div class="ctl"><button id="body" type="button" aria-pressed="true" title="光の粒が人の形をよけて流れるか切り替えます">人の形をよける</button><span class="help">光の粒が人の体のまわりをよけて流れるか切り替えます</span></div>
+    </div>
+    <div class="sec-title">キーボード操作のめやす</div>
+    <p class="keys-note">M 位置合わせ ／ I イラスト（R 形を戻す） ／ E フチの光 ／ T 返事の文字 ／ K 黒く塗る区域 ／ Q QRコード ／ C カメラ小窓 ／ H 操作板を隠す ／ F 全画面</p>
+  </div>
 </div>
 <script src="/vendor/matter/matter.min.js"></script>
 <script type="importmap">{"imports":{"acorn":"/vendor/acorn/acorn.mjs"}}</script>
@@ -172,15 +207,16 @@ function talk(text){
 }
 $('talk').onsubmit=e=>{e.preventDefault();talk($('msg').value);$('msg').value='';$('msg').blur()};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,wantVoice=false;
+function markVoice(on){const b=$('mic');b.textContent=on?'声の聞き取りを止める':'声を聞く';b.setAttribute('aria-pressed',String(on))}
 function startVoice(){
-  if(!SR){$('voice').textContent='このブラウザでは使えません';return}
+  if(!SR){wantVoice=false;markVoice(false);$('voice').textContent='このブラウザでは使えません';return}
   rec=new SR();rec.lang="ja-JP";if("processLocally" in rec)rec.processLocally=true;rec.continuous=true;rec.interimResults=false;
   rec.onresult=e=>{const r=e.results[e.results.length-1];if(r.isFinal)talk(r[0].transcript)};
-  rec.onend=()=>{rec=null;if(wantVoice)setTimeout(startVoice,300);else $('voice').textContent='止まっている'};
-  rec.onerror=ev=>{if(ev.error==='not-allowed'){wantVoice=false;$('voice').textContent='マイクが許可されていません'}};
-  rec.start();$('voice').textContent='聞いている';
+  rec.onend=()=>{rec=null;if(wantVoice)setTimeout(startVoice,300);else{markVoice(false);$('voice').textContent='止まっている'}};
+  rec.onerror=ev=>{if(ev.error==='not-allowed'){wantVoice=false;markVoice(false);$('voice').textContent='マイクが許可されていません'}};
+  rec.start();markVoice(true);$('voice').textContent='聞いている';
 }
-$('mic').onclick=()=>{wantVoice=!wantVoice;if(wantVoice)startVoice();else rec&&rec.stop()};
+$('mic').onclick=()=>{wantVoice=!wantVoice;if(wantVoice)startVoice();else{markVoice(false);rec&&rec.stop()}};
 
 // ---- カメラと認識（CPU） ----
 function coverMap(nx,ny){const vw=video.videoWidth||640,vh=video.videoHeight||480,s=Math.max(W/vw,H/vh),dw=vw*s,dh=vh*s;return{x:(1-nx)*dw-(dw-W)/2,y:ny*dh-(dh-H)/2}}
@@ -306,10 +342,12 @@ function phoneTouch(m){
   if(!hands||!targets.length){targets=[{...f,fist:!!m.tap}];clearTimeout(phoneT);phoneT=setTimeout(()=>{if(!hands)targets=[]},1500)}
   if(m.tap){burst(f);audio.chime()}
 }
+function markQr(on){const b=$('qrToggle');if(!b)return;b.textContent=on?'QRコード：表示中':'QRコード(Q)';b.setAttribute('aria-pressed',String(on))}
 async function toggleQr(force,quiet){
   const q=$('qr');const on=force??!q.classList.contains('on');
-  if(on&&!q.innerHTML){try{const r=await (await fetch('/api/phone')).json();if(!r.url){if(!quiet){const t='スマホ参加は止まっています（show.json の phone）';if(replyOn)say(t);else{const err=$('err');err.hidden=false;err.textContent=t}}return}q.innerHTML=r.svg+'<div>スマホで読む</div>'}catch(e){return}}
+  if(on&&!q.innerHTML){try{const r=await (await fetch('/api/phone')).json();if(!r.url){if(!quiet){const t='スマホ参加は止まっています（show.json の phone）';if(replyOn)say(t);else{const err=$('err');err.hidden=false;err.textContent=t}}markQr(q.classList.contains('on'));return}q.innerHTML=r.svg+'<div>スマホで読む</div>'}catch(e){markQr(q.classList.contains('on'));return}}
   q.classList.toggle('on',on);
+  markQr(q.classList.contains('on'));
 }
 // ---- 人の形（光が人をよけて流れる） ----
 let body=null,bodyOn=true;
@@ -537,7 +575,7 @@ function setSurfaceCount(n,{reset=true,autoEdges=true}={}){
   saveLayout(true);
 }
 function setCalibrate(on){
-  if(on&&maskEdit){maskEdit=false;draft=[];mk2.classList.remove('edit');drawMasks()}
+  if(on&&maskEdit)setMaskEdit(false);
   if(mapper&&mapper.setConfigEnabled)mapper.setConfigEnabled(!!on);
   const active=!!(mapper&&mapper.configActive);
   $('calibHint').hidden=!active;
@@ -649,6 +687,15 @@ if(AUTO){
 }
 
 const mk2=$('masks'),mctx=mk2.getContext('2d');let maskEdit=false,draft=[];
+function setMaskEdit(on){
+  if(on&&mapper&&mapper.configActive)setCalibrate(false);
+  maskEdit=!!on;
+  draft=[];
+  mk2.classList.toggle('edit',maskEdit);
+  const b=$('maskEditBtn');
+  if(b){b.setAttribute('aria-pressed',String(maskEdit));b.textContent=maskEdit?'黒く塗る区域：編集中':'黒く塗る区域(K)'}
+  drawMasks();
+}
 function drawMasks(){
   if(mk2.width!==W){mk2.width=W;mk2.height=H}
   mctx.clearRect(0,0,W,H);mctx.fillStyle='#000';
@@ -663,6 +710,22 @@ function maskKey(e){
   else if(e.key==='Escape'){draft=[]}
   drawMasks();
 }
+$('helpToggle').onclick=e=>{
+  const on=$('panel').classList.toggle('show-help');
+  e.currentTarget.setAttribute('aria-pressed',String(on));
+  e.currentTarget.textContent=on?'説明を隠す':'説明を表示';
+  e.currentTarget.blur();
+};
+$('moreToggle').onclick=e=>{
+  const more=$('morePanel');
+  const open=more.hidden;
+  more.hidden=!open;
+  e.currentTarget.setAttribute('aria-expanded',String(open));
+  e.currentTarget.textContent=open?'くわしい設定を閉じる':'くわしい設定を開く';
+  e.currentTarget.blur();
+};
+$('maskEditBtn').onclick=e=>{setMaskEdit(!maskEdit);e.currentTarget.blur()};
+$('qrToggle').onclick=e=>{toggleQr();e.currentTarget.blur()};
 drawMasks();addEventListener('resize',drawMasks);
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
@@ -670,7 +733,7 @@ addEventListener('keydown',e=>{
     if(e.key==='m'||e.key==='M'||e.key==='Escape'){e.preventDefault();setCalibrate(false)}
     return;
   }
-  if(e.key==='k'||e.key==='K'){maskEdit=!maskEdit;draft=[];mk2.classList.toggle('edit',maskEdit);drawMasks();return}
+  if(e.key==='k'||e.key==='K'){setMaskEdit(!maskEdit);return}
   if(maskEdit){maskKey(e);return}
   if(e.key==='h'||e.key==='H')$('panel').classList.toggle('hide');
   if(e.key==='q'||e.key==='Q')toggleQr();
