@@ -240,7 +240,7 @@ function startVoice(){
   rec.onresult=e=>{const r=e.results[e.results.length-1];if(r.isFinal)talk(r[0].transcript)};
   rec.onend=()=>{rec=null;if(wantVoice)voiceRetryT=setTimeout(startVoice,300);else{markVoice(false);$('voice').textContent='止まっている'}};
   rec.onerror=ev=>{if(ev.error==='not-allowed'){wantVoice=false;clearTimeout(voiceRetryT);voiceRetryT=null;markVoice(false);$('voice').textContent='マイクが許可されていません'}};
-  rec.start();markVoice(true);$('voice').textContent='聞いている';
+  try{rec.start();markVoice(true);$('voice').textContent='聞いている'}catch(e){stopVoice();$('voice').textContent='マイクを使えませんでした'}
 }
 $('mic').onclick=()=>{if(!wantVoice){wantVoice=true;startVoice()}else stopVoice()};
 
@@ -371,10 +371,13 @@ function phoneTouch(m){
   if(!hands||!targets.length){targets=[{...f,fist:!!m.tap}];clearTimeout(phoneT);phoneT=setTimeout(()=>{if(!hands)targets=[]},1500)}
   if(m.tap){burst(f);audio.chime()}
 }
+let qrGen=0;
 function markQr(on){const b=$('qrToggle');if(!b)return;b.textContent=on?'QRコード：表示中':'QRコード(Q)';b.setAttribute('aria-pressed',String(on))}
 async function toggleQr(force,quiet){
+  const gen=++qrGen;
   const q=$('qr');const on=force??!q.classList.contains('on');
-  if(on&&!q.innerHTML){try{const r=await (await fetch('/api/phone')).json();if(!r.url){if(!quiet){const t='スマホ参加は止まっています（show.json の phone）';if(replyOn)say(t);else{const err=$('err');err.hidden=false;err.textContent=t}}markQr(q.classList.contains('on'));return}q.innerHTML=r.svg+'<div>スマホで読む</div>'}catch(e){markQr(q.classList.contains('on'));return}}
+  if(on&&!q.innerHTML){try{const r=await (await fetch('/api/phone')).json();if(gen!==qrGen)return;if(!r.url){if(!quiet){const t='スマホ参加は止まっています（show.json の phone）';if(replyOn)say(t);else{const err=$('err');err.hidden=false;err.textContent=t}}markQr(q.classList.contains('on'));return}q.innerHTML=r.svg+'<div>スマホで読む</div>'}catch(e){if(gen!==qrGen)return;markQr(q.classList.contains('on'));return}}
+  if(gen!==qrGen)return;
   q.classList.toggle('on',on);
   markQr(q.classList.contains('on'));
 }
@@ -413,7 +416,7 @@ $('go').onclick=async()=>{
   const gen=++camGen;
   const err=$('err');err.hidden=true;$('go').disabled=true;$('go').textContent='準備中…';
   try{
-    if(!(await startCam(gen))){stopCameraTracks(video.srcObject);video.srcObject=null;return}
+    if(!(await startCam(gen)))return;
     const w=new Worker('/vision-worker.mjs',{type:'module'});
     try{
       await new Promise((ok,ng)=>{w.onmessage=({data:m})=>{if(m.type==='ready')ok();else if(m.type==='error')ng(new Error(m.message))};w.onerror=e=>ng(new Error(e.message||'認識の準備に失敗しました'));w.postMessage({type:'init'})});

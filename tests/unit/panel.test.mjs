@@ -137,5 +137,8 @@ test('完全リセット処理と Escape 優先順・localStorage 保護が実�
   const calibEscIdx = keyBlock.indexOf('mapper.configActive');
   assert.ok(confirmEscIdx >= 0 && calibEscIdx > confirmEscIdx, 'Escape must cancel #resetConfirm before exiting calibration');
   assert.match(html, /try\s*\{\s*localStorage\.removeItem\('maptastic\.layers'\)\s*;?\s*\}\s*catch/);
+  assert.equal(html.includes('if(!(await startCam(gen))){stopCameraTracks(video.srcObject)'), false, 'stale startCam must not stop a newer stream');
+  assert.ok(html.includes('let qrGen=0;'), 'toggleQr should guard against stale /api/phone responses');
+  assert.match(html, /try\s*\{\s*rec\.start\(\)/, 'rec.start should be guarded against synchronous exceptions');
 });
 
