@@ -8,6 +8,7 @@ import {
   surfaceIds,
   surfaceSpecs,
   defaultSurfaceQuads,
+  initialLayout,
 } from '../../shared/layout.mjs';
 
 const quad = [[0, 0], [100, 0], [100, 50], [0, 50]];
@@ -118,4 +119,23 @@ test('defaultSurfaceQuads は1〜6面で画面内の正方向四角形を作り�
   const avgX = (pts) => pts.reduce((a, p) => a + p[0], 0) / pts.length;
   assert.ok(avgX(six[0]) < avgX(six[3])); // 箱1が左、箱2が右
 });
+
+test('initialLayout は1面・フチの光切・返事の文字入・黒く塗る区域なしの初期配置を返す', () => {
+  const init = initialLayout(1280, 720);
+  assert.deepEqual(init, {
+    count: 1,
+    edges: false,
+    reply: true,
+    surfaces: defaultSurfaceQuads(1, 1280, 720),
+    masks: [],
+  });
+  const cleaned = sanitizeLayout(init);
+  assert.deepEqual(cleaned, init);
+  const resolved = resolveLayout(cleaned, { surfaces: 3 });
+  assert.equal(resolved.count, 1);
+  assert.equal(resolved.edges, false);
+  assert.equal(resolved.reply, true);
+  assert.deepEqual(resolved.masks, []);
+});
+
 
