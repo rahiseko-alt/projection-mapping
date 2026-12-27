@@ -6,3 +6,6 @@ media/*
 .chrome-show/
 config/show.json
 config/layout.json
+config/learned.json
+config/presets.json
+docs/agent/改善記録/
