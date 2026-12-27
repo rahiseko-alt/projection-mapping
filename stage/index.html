@@ -46,6 +46,13 @@ button,input,select{font:inherit}
 #panel .seg button{min-height:34px;padding:0 10px;font-size:13px}
 #panel button[aria-pressed="true"],#panel button[aria-expanded="true"]{border-color:var(--acc);color:var(--acc)}
 #panel button.main{background:var(--acc);color:#05201b;border:0;font-weight:700}
+#panel button.danger{border-color:rgba(255,130,130,.55);color:#ffc4c4}
+#panel button.danger-solid{background:#e05252;color:#fff;border:0;font-weight:700}
+#panel .confirm-bar{margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(48,18,22,.9);border:1px solid rgba(255,130,130,.55)}
+#panel .confirm-bar[hidden]{display:none}
+#panel .confirm-bar p{margin:0;color:var(--ink);font-size:13px}
+#panel .ok-note{margin-top:8px;color:var(--acc);font-size:13px}
+#panel .ok-note[hidden]{display:none}
 #panel input{flex:1 1 200px;height:40px;border-radius:20px;border:1px solid var(--line);background:#0b0d12;color:var(--ink);padding:0 14px}
 #panel.hide{display:none}
 #masks{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:8}
@@ -95,7 +102,7 @@ body.auto{cursor:none}
     <div class="ctl"><button class="main" id="go" type="button" title="カメラで手や人の動きを読み取り始めます">カメラを起動して始める</button><span class="help">カメラを使って、手や体の動きに光を反応させます</span></div>
     <div class="ctl"><button id="snd" type="button" aria-pressed="false" title="場面に合った音を出したり止めたりします">音を鳴らす</button><span class="help">いまの場面に合った音のオン／オフを切り替えます</span></div>
     <div class="ctl"><button id="illustToggle" type="button" aria-pressed="false" title="手やマウスで引っ張って伸ばせる伸縮イラストを出します">イラストを伸ばす</button><span class="help">手やマウスで引っ張って伸ばせる伸縮イラストを出します</span></div>
-    <div class="ctl"><button id="calib" type="button" aria-pressed="false" title="白い丸をドラッグして投影面を箱や壁の角に合わせます（M）">位置合わせ(M)</button><span class="help">白い丸を箱や壁の角へ動かして、映る位置を合わせます（M／Escで完了）</span></div>
+    <div class="ctl"><button id="calib" type="button" aria-pressed="false" title="白い丸をドラッグして投影面を箱や壁の角に合わせます（M）">位置合わせ(M)</button><span class="help">白い丸を箱や壁の角へ動かし、映る位置を合わせます（M／Esc）</span></div>
   </div>
   <div id="illustBar" class="seg" hidden role="group" aria-label="イラスト伸縮の設定">
     <select id="illustSelect" aria-label="イラストを選ぶ" title="表示する伸縮イラストを選びます"></select>
@@ -108,12 +115,21 @@ body.auto{cursor:none}
   <p id="err" hidden></p>
   <div class="row">
     <div class="ctl"><button id="moreToggle" type="button" aria-controls="morePanel" aria-expanded="false" title="細かい調整や追加の切り替えボタンを開閉します">くわしい設定を開く</button><span class="help">箱の調整・マイク・スマホQR・影などの細かい設定を開きます</span></div>
+    <div class="ctl"><button id="resetAll" class="danger" type="button" aria-expanded="false" aria-controls="resetConfirm" title="カメラ・音・配置・設定をすべて起動直後の状態に戻します（自作素材は消えません）">初期状態に戻す</button><span class="help">カメラ・音・配置をすべて初期状態に戻します（自作素材は残ります）</span></div>
   </div>
+  <div id="resetConfirm" class="confirm-bar" hidden role="alertdialog" aria-label="初期状態に戻す確認">
+    <p>本当に初期状態に戻しますか？（カメラ・音も止まり、保存中の配置も1面に戻ります。自作素材や時間割は消えません）</p>
+    <div class="row">
+      <button id="resetConfirmOk" class="danger-solid" type="button">戻す</button>
+      <button id="resetConfirmCancel" type="button">やめる</button>
+    </div>
+  </div>
+  <p id="resetNote" class="ok-note" role="status" aria-live="polite" hidden></p>
   <div id="morePanel" hidden>
     <div class="sec-title">映し方・箱の調整</div>
     <div class="row">
       <div class="ctl"><button id="resetLayout" type="button" title="投影面の数や黒く塗る区域は残し、四隅の位置だけ見取り図に戻します">角の位置だけ戻す</button><span class="help">面の数や黒く塗る区域は残し、四隅の位置だけ見取り図に戻します</span></div>
-      <div class="ctl"><button id="maskEditBtn" type="button" aria-pressed="false" title="扉や窓など光を当てたくない範囲を黒く塗る編集を始めます（K）">黒く塗る区域(K)</button><span class="help">角を順にクリックしてEnterで閉じ、光を当てたくない所を黒く抜きます</span></div>
+      <div class="ctl"><button id="maskEditBtn" type="button" aria-pressed="false" title="扉や窓など光を当てたくない範囲を黒く塗る編集を始めます（K）">黒く塗る区域(K)</button><span class="help">角をクリック→Enterで確定し、映さない所を黒く抜きます</span></div>
       <div class="ctl"><button id="edges" type="button" aria-pressed="false" title="箱の辺に沿ったフチの光のオン／オフを切り替えます（E）">フチの光：切</button><span class="help">投影面の輪郭を光らせ、動きや拍手に合わせて走らせます</span></div>
       <div class="ctl"><button id="replyToggle" type="button" aria-pressed="true" title="中央に出る光からの返事の文字をオン／オフします（T）">返事の文字：入</button><span class="help">光が返す短い言葉の表示をオン／オフします</span></div>
       <div class="ctl"><label class="range-wrap">背景<input id="bgo" type="range" min="0" max="1" step="0.05" value="0.55" style="flex:0 0 90px;height:auto;padding:0" title="背景に映す画像・動画の濃さを変えます"></label><span class="help">media フォルダに入れた背景の画像・動画の濃さを変えます</span></div>
@@ -145,7 +161,7 @@ import {createAudio} from "/audio.mjs";
 import {pickMedia} from "/shared/media.mjs";
 import {createListener,speedBoost} from "/shared/listen.mjs";
 import {buildField,sample,pushOut,GRID} from "/shared/silhouette.mjs";
-import {surfaceSpecs,defaultSurfaceQuads} from "/shared/layout.mjs";
+import {surfaceSpecs,defaultSurfaceQuads,initialLayout} from "/shared/layout.mjs";
 import {detectHandGrab} from "/shared/stretch.mjs";
 import {BUILTIN_ILLUSTS} from "/illusts.mjs";
 import {createStretchView} from "/stretch-view.mjs";
@@ -165,7 +181,10 @@ let illustOn=false,stretchView=null,stretchMode='rubber',lastStepT=performance.n
 const pointers=new Map();
 let hoverHand=null,customIllusts=[],mediaIllusts=[],currentIllustUrl=BUILTIN_ILLUSTS[0].url;
 function pulseEdge(v=1){edgePulse=Math.max(edgePulse,v)}
-const S={form:'swarm',colors:['#7fe3d0','#3aa8c1','#e8fff9'],speed:1,count:550};
+const INITIAL_SCENE={form:'swarm',colors:['#7fe3d0','#3aa8c1','#e8fff9'],speed:1,count:550};
+const INITIAL_BG_OPACITY=0.55;
+const INITIAL_VOLUME=0.5;
+const S={...INITIAL_SCENE,colors:[...INITIAL_SCENE.colors]};
 const history=[];
 let W=0,H=0,parts=[],showShadow=false,hands=null,pose=null,lastVT=-1,fists=[false,false],targets=[],people=0;
 const auto={t:0};
@@ -206,17 +225,24 @@ function talk(text){
   else apply(pickByKeyword(text,history),'keyword');
 }
 $('talk').onsubmit=e=>{e.preventDefault();talk($('msg').value);$('msg').value='';$('msg').blur()};
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,wantVoice=false;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,wantVoice=false,voiceRetryT=null;
 function markVoice(on){const b=$('mic');b.textContent=on?'声の聞き取りを止める':'声を聞く';b.setAttribute('aria-pressed',String(on))}
+function stopVoice(){
+  wantVoice=false;
+  clearTimeout(voiceRetryT);voiceRetryT=null;
+  if(rec){const r=rec;rec=null;try{r.stop()}catch(e){try{r.abort()}catch(e2){}}}
+  markVoice(false);$('voice').textContent='止まっている';
+}
 function startVoice(){
+  clearTimeout(voiceRetryT);voiceRetryT=null;
   if(!SR){wantVoice=false;markVoice(false);$('voice').textContent='このブラウザでは使えません';return}
   rec=new SR();rec.lang="ja-JP";if("processLocally" in rec)rec.processLocally=true;rec.continuous=true;rec.interimResults=false;
   rec.onresult=e=>{const r=e.results[e.results.length-1];if(r.isFinal)talk(r[0].transcript)};
-  rec.onend=()=>{rec=null;if(wantVoice)setTimeout(startVoice,300);else{markVoice(false);$('voice').textContent='止まっている'}};
-  rec.onerror=ev=>{if(ev.error==='not-allowed'){wantVoice=false;markVoice(false);$('voice').textContent='マイクが許可されていません'}};
+  rec.onend=()=>{rec=null;if(wantVoice)voiceRetryT=setTimeout(startVoice,300);else{markVoice(false);$('voice').textContent='止まっている'}};
+  rec.onerror=ev=>{if(ev.error==='not-allowed'){wantVoice=false;clearTimeout(voiceRetryT);voiceRetryT=null;markVoice(false);$('voice').textContent='マイクが許可されていません'}};
   rec.start();markVoice(true);$('voice').textContent='聞いている';
 }
-$('mic').onclick=()=>{wantVoice=!wantVoice;if(wantVoice)startVoice();else{markVoice(false);rec&&rec.stop()}};
+$('mic').onclick=()=>{if(!wantVoice){wantVoice=true;startVoice()}else stopVoice()};
 
 // ---- カメラと認識（CPU） ----
 function coverMap(nx,ny){const vw=video.videoWidth||640,vh=video.videoHeight||480,s=Math.max(W/vw,H/vh),dw=vw*s,dh=vh*s;return{x:(1-nx)*dw-(dw-W)/2,y:ny*dh-(dh-H)/2}}
@@ -319,13 +345,16 @@ function setPower(open){
 }
 // ---- 周りの音に反応する（拍手で光がはじけ、にぎやかだと速くなる） ----
 // 自分の鈴の音をマイクが拾って鳴り続けないよう、拍手では鈴を鳴らさない
-let ear=null,earEnergy=0;const earBuf=new Float32Array(1024);
+let ear=null,earEnergy=0,earGen=0;const earBuf=new Float32Array(1024);
 async function startEar(){
+  const gen=++earGen;
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}});
+  if(gen!==earGen){stream.getTracks().forEach(t=>t.stop());return false}
   const ac=new AudioContext(),an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(stream).connect(an);
   ear={stream,ac,an,listener:createListener()};
+  return true;
 }
-function stopEar(){if(!ear)return;ear.stream.getTracks().forEach(t=>t.stop());ear.ac.close();ear=null;earEnergy=0}
+function stopEar(){earGen++;if(ear){ear.stream.getTracks().forEach(t=>t.stop());ear.ac.close().catch(()=>{});ear=null}earEnergy=0;markEar(false)}
 function listenStep(){
   if(!ear||!isOpenNow){earEnergy=0;return}
   ear.an.getFloatTimeDomainData(earBuf);let sum=0;for(const v of earBuf)sum+=v*v;
@@ -360,21 +389,42 @@ function bodyAt(x,y){
 function markBody(){const b=$('body');b.textContent=bodyOn?'人の形をよける':'人の形を無視';b.setAttribute('aria-pressed',String(bodyOn))}
 function burst(f){pulseEdge(1);for(const p of parts){const dx=p.x-f.x,dy=p.y-f.y,d=Math.hypot(dx,dy)+1;if(d<260){p.vx+=dx/d*14;p.vy+=dy/d*14}}}
 setInterval(()=>send({type:'audience',people,hands:targets.length,fists:fists.filter(Boolean).length,form:S.form}),2000);
-async function startCam(){
+let camGen=0;
+function stopCameraTracks(stream){if(stream&&stream.getTracks)stream.getTracks().forEach(t=>t.stop())}
+function stopCamera(){
+  camGen++;
+  if(video.srcObject){stopCameraTracks(video.srcObject);video.srcObject=null}
+  if(vision){vision.terminate();vision=null}
+  busy=false;hands=null;lastVT=-1;lastPose=0;lastLm=[];targets=[];fists=[false,false];people=0;body=null;
+  audio.setPresence(0);
+  cctx.clearRect(0,0,cam.width,cam.height);
+  setCamView(false);
+  $('people').textContent='0';$('hands').textContent='0';
+  $('go').disabled=false;$('go').textContent='カメラを起動して始める';
+  $('st').textContent=isOpenNow?'停止中':'閉館中';
+}
+async function startCam(gen){
   const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480}},audio:false});
+  if(gen!==camGen){stopCameraTracks(stream);return false}
   video.srcObject=stream;await video.play();
+  return gen===camGen;
 }
 $('go').onclick=async()=>{
+  const gen=++camGen;
   const err=$('err');err.hidden=true;$('go').disabled=true;$('go').textContent='準備中…';
   try{
-    await startCam();
+    if(!(await startCam(gen))){stopCameraTracks(video.srcObject);video.srcObject=null;return}
     const w=new Worker('/vision-worker.mjs',{type:'module'});
-    await new Promise((ok,ng)=>{w.onmessage=({data:m})=>{if(m.type==='ready')ok();else if(m.type==='error')ng(new Error(m.message))};w.onerror=e=>ng(new Error(e.message||'認識の準備に失敗しました'));w.postMessage({type:'init'})});
+    try{
+      await new Promise((ok,ng)=>{w.onmessage=({data:m})=>{if(m.type==='ready')ok();else if(m.type==='error')ng(new Error(m.message))};w.onerror=e=>ng(new Error(e.message||'認識の準備に失敗しました'));w.postMessage({type:'init'})});
+    }catch(e){w.terminate();throw e}
+    if(gen!==camGen){w.terminate();return}
     w.onmessage=({data:m})=>{if(m.type==='result')onVision(m)};
     vision=w;hands=true;
     if(!AUTO)setCamView(true);
     $('st').textContent=isOpenNow?'動作中':'閉館中';$('go').textContent='動作中';
   }catch(e){
+    if(gen!==camGen)return;
     err.hidden=false;err.textContent='起動できませんでした：'+(e&&e.name==='NotAllowedError'?'カメラの使用が許可されていません。':String(e&&e.message||e));
     $('go').disabled=false;$('go').textContent='もう一度試す';
   }
@@ -382,7 +432,7 @@ $('go').onclick=async()=>{
 function markSound(on){const b=$('snd');b.textContent=on?'音を止める':'音を鳴らす';b.setAttribute('aria-pressed',String(on))}
 $('snd').onclick=async()=>{if(audio.on){await audio.stop();markSound(false)}else{await audio.start(soundFor(S.form,SOUNDS));markSound(true)}};
 $('body').onclick=()=>{bodyOn=!bodyOn;if(!bodyOn)body=null;markBody()};
-$('ear').onclick=async()=>{if(ear){stopEar();markEar(false)}else{try{await startEar();markEar(true)}catch(e){say('マイクを使えませんでした')}}};
+$('ear').onclick=async()=>{if(ear){stopEar()}else{try{if(await startEar())markEar(true)}catch(e){say('マイクを使えませんでした')}}};
 $('vol').oninput=e=>audio.setVolume(Number(e.target.value));
 $('bgo').oninput=e=>document.documentElement.style.setProperty('--bgo',e.target.value);
 $('camv').onclick=()=>setCamView(!camOn);
@@ -545,9 +595,9 @@ function updateLayoutUI(){
   $('reply').classList.toggle('off',!replyOn);
   if(!replyOn)$('reply').classList.remove('on');
 }
-function saveLayout(immediate=false){
+function saveLayout(immediate=false,{reportError=false}={}){
   clearTimeout(saveT);
-  const run=()=>{
+  const run=async()=>{
     const body={
       count:surfaceList.length,
       edges:edgeOn,
@@ -555,11 +605,20 @@ function saveLayout(immediate=false){
       surfaces:mapper?mapper.getLayout():layout.surfaces,
       masks:layout.masks,
     };
-    fetch('/api/layout',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>{});
+    try{
+      const res=await fetch('/api/layout',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(!res.ok)throw new Error('HTTP '+res.status);
+      return true;
+    }catch(e){
+      if(reportError){const err=$('err');err.hidden=false;err.textContent='初期配置の保存に失敗しました（受付役につながっているか確認してください）'}
+      return false;
+    }
   };
-  if(immediate)run();else saveT=setTimeout(run,500);
+  if(immediate)return run();
+  saveT=setTimeout(()=>{run()},500);
+  return Promise.resolve(true);
 }
-function setSurfaceCount(n,{reset=true,autoEdges=true}={}){
+function setSurfaceCount(n,{reset=true,autoEdges=true,save=true}={}){
   n=Math.min(6,Math.max(1,Math.round(Number(n)||1)));
   while(surfaceList.length>n){
     const id=surfaceList.pop(),el=$(id);
@@ -572,10 +631,10 @@ function setSurfaceCount(n,{reset=true,autoEdges=true}={}){
   if(reset&&mapper)mapper.setLayout(defaultSurfaceQuads(n,W,H));
   if(autoEdges)edgeOn=n>=2;
   updateLayoutUI();
-  saveLayout(true);
+  if(save)saveLayout(true);
 }
 function setCalibrate(on){
-  if(on&&maskEdit)setMaskEdit(false);
+  if(on){setResetConfirm(false);if(maskEdit)setMaskEdit(false)}
   if(mapper&&mapper.setConfigEnabled)mapper.setConfigEnabled(!!on);
   const active=!!(mapper&&mapper.configActive);
   $('calibHint').hidden=!active;
@@ -675,26 +734,92 @@ $('stretchMode').onclick=e=>{stretchMode=stretchMode==='clay'?'rubber':'clay';if
 $('resetIllust').onclick=e=>{if(stretchView)stretchView.reset();e.currentTarget.blur()};
 
 // ---- 展示用（?auto=1）: 操作板を隠し、カメラと音を自動で始める ----
+let autoStartT=null,autoRetryT=null;
 if(AUTO){
   document.body.classList.add('auto');$('panel').classList.add('hide');
-  setTimeout(async()=>{
+  autoStartT=setTimeout(async()=>{
     $('go').click();
     if(isOpenNow){try{await audio.start(soundFor(S.form,SOUNDS));markSound(true)}catch(e){}}
-    try{await startEar();markEar(true)}catch(e){}
+    try{if(await startEar())markEar(true)}catch(e){}
     toggleQr(true,true);
-    setInterval(()=>{if(!hands&&!$('go').disabled)$('go').click()},60000);
+    autoRetryT=setInterval(()=>{if(!hands&&!$('go').disabled)$('go').click()},60000);
   },800);
 }
 
-const mk2=$('masks'),mctx=mk2.getContext('2d');let maskEdit=false,draft=[];
+const mk2=$('masks'),mctx=mk2.getContext('2d');let maskEdit=false,draft=[],resetNoteT=null;
+function setResetConfirm(on){
+  const box=$('resetConfirm');
+  if(!box)return;
+  const open=!!on;
+  box.hidden=!open;
+  $('resetAll').setAttribute('aria-expanded',String(open));
+  if(open)$('resetConfirmCancel').focus();
+}
 function setMaskEdit(on){
-  if(on&&mapper&&mapper.configActive)setCalibrate(false);
+  if(on){setResetConfirm(false);if(mapper&&mapper.configActive)setCalibrate(false)}
   maskEdit=!!on;
   draft=[];
   mk2.classList.toggle('edit',maskEdit);
   const b=$('maskEditBtn');
   if(b){b.setAttribute('aria-pressed',String(maskEdit));b.textContent=maskEdit?'黒く塗る区域：編集中':'黒く塗る区域(K)'}
   drawMasks();
+}
+async function resetToInitialState(){
+  setResetConfirm(false);
+  clearTimeout(autoStartT);autoStartT=null;
+  clearInterval(autoRetryT);autoRetryT=null;
+  clearTimeout(surface._t);clearTimeout(phoneT);clearTimeout(st);clearTimeout(resetNoteT);
+  stopCamera();
+  stopVoice();
+  stopEar();
+  try{await audio.stop()}catch(e){}
+  markSound(false);
+  audio.setVolume(INITIAL_VOLUME);
+  $('vol').value=String(INITIAL_VOLUME);
+  mediaReq++;mediaUrl=null;
+  [...$('bg').children].forEach(el=>{if(el.pause)el.pause();el.remove()});
+  $('bgo').value=String(INITIAL_BG_OPACITY);
+  document.documentElement.style.setProperty('--bgo',String(INITIAL_BG_OPACITY));
+  stretchMode='rubber';
+  currentIllustUrl=BUILTIN_ILLUSTS[0].url;
+  if(stretchView){stretchView.setMode('rubber');stretchView.reset()}
+  pointers.clear();hoverHand=null;
+  await setIllustOn(false);
+  populateIllustSelect();
+  showShadow=false;$('shadow').setAttribute('aria-pressed','false');
+  bodyOn=true;body=null;markBody();
+  await toggleQr(false,true);
+  edgePulse=0;
+  history.length=0;
+  Object.assign(S,INITIAL_SCENE,{colors:[...INITIAL_SCENE.colors]});
+  parts=[];fill();
+  $('formName').textContent=FORMS[S.form];
+  $('reply').textContent='';$('reply').classList.remove('on');
+  send({type:'applied',scene:{...INITIAL_SCENE,colors:[...INITIAL_SCENE.colors]},source:'reset'});
+  setCalibrate(false);
+  setMaskEdit(false);
+  const init=initialLayout(W,H);
+  layout={
+    ...init,
+    surfaces:init.surfaces.map(s=>({...s,sourcePoints:s.sourcePoints.map(p=>[...p]),targetPoints:s.targetPoints.map(p=>[...p])})),
+    masks:[],
+  };
+  drawMasks();
+  edgeOn=false;replyOn=true;
+  setSurfaceCount(1,{reset:true,autoEdges:false,save:false});
+  try{localStorage.removeItem('maptastic.layers')}catch(e){}
+  $('err').hidden=true;$('err').textContent='';
+  const savedOk=await saveLayout(true,{reportError:true});
+  $('morePanel').hidden=true;
+  $('moreToggle').setAttribute('aria-expanded','false');
+  $('moreToggle').textContent='くわしい設定を開く';
+  $('msg').value='';
+  if(savedOk!==false){
+    const note=$('resetNote');
+    note.textContent='初期状態に戻しました';
+    note.hidden=false;
+    resetNoteT=setTimeout(()=>{note.hidden=true},4000);
+  }
 }
 function drawMasks(){
   if(mk2.width!==W){mk2.width=W;mk2.height=H}
@@ -724,18 +849,22 @@ $('moreToggle').onclick=e=>{
   e.currentTarget.textContent=open?'くわしい設定を閉じる':'くわしい設定を開く';
   e.currentTarget.blur();
 };
+$('resetAll').onclick=()=>{setResetConfirm($('resetConfirm').hidden)};
+$('resetConfirmCancel').onclick=()=>{setResetConfirm(false);$('resetAll').focus()};
+$('resetConfirmOk').onclick=async e=>{e.currentTarget.blur();await resetToInitialState()};
 $('maskEditBtn').onclick=e=>{setMaskEdit(!maskEdit);e.currentTarget.blur()};
 $('qrToggle').onclick=e=>{toggleQr();e.currentTarget.blur()};
 drawMasks();addEventListener('resize',drawMasks);
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+  if(!$('resetConfirm').hidden&&e.key==='Escape'){e.preventDefault();setResetConfirm(false);$('resetAll').focus();return}
   if(mapper&&mapper.configActive){
     if(e.key==='m'||e.key==='M'||e.key==='Escape'){e.preventDefault();setCalibrate(false)}
     return;
   }
   if(e.key==='k'||e.key==='K'){setMaskEdit(!maskEdit);return}
   if(maskEdit){maskKey(e);return}
-  if(e.key==='h'||e.key==='H')$('panel').classList.toggle('hide');
+  if(e.key==='h'||e.key==='H'){setResetConfirm(false);$('panel').classList.toggle('hide')}
   if(e.key==='q'||e.key==='Q')toggleQr();
   if(e.key==='c'||e.key==='C')setCamView(!camOn);
   if(e.key==='i'||e.key==='I')setIllustOn(!illustOn);

@@ -114,3 +114,28 @@ test('キーボード操作・QR/黒く塗る区域ボタンの同期関数が�
   assert.ok(html.includes("classList.toggle('show-help'"), 'helpToggle should toggle .show-help on #panel');
   assert.ok(html.includes('classList.contains(\'on\')'), 'toggleQr should sync aria-pressed from actual QR visibility');
 });
+
+test('初期状態に戻すボタンと操作板内インライン確認バーが表（基本）にある', () => {
+  assert.match(basicHtml, /id="resetAll"[^>]*aria-expanded="false"[^>]*aria-controls="resetConfirm"[^>]*title="([^"]+)"[^>]*>初期状態に戻す<\/button>/);
+  assert.match(basicHtml, /id="resetConfirm"[^>]*\bhidden\b/);
+  assert.match(basicHtml, /id="resetConfirmOk"[^>]*>戻す<\/button>/);
+  assert.match(basicHtml, /id="resetConfirmCancel"[^>]*>やめる<\/button>/);
+  assert.match(basicHtml, /id="resetNote"/);
+  assert.match(basicHtml, /id="resetAll"[\s\S]{0,220}class="help">([^<]+)<\/span>/);
+  assert.equal(basicHtml.includes('工場出荷時リセット'), false);
+  assert.equal(basicHtml.includes('全データ消去'), false);
+});
+
+test('完全リセット処理と Escape 優先順・localStorage 保護が実装されている', () => {
+  assert.ok(html.includes('initialLayout'), 'stage should import initialLayout');
+  for (const name of ['INITIAL_SCENE', 'function stopCamera(', 'function stopVoice(', 'function setResetConfirm(', 'async function resetToInitialState(']) {
+    assert.ok(html.includes(name), `missing ${name}`);
+  }
+  const keyIdx = html.indexOf("addEventListener('keydown'");
+  const keyBlock = html.slice(keyIdx);
+  const confirmEscIdx = keyBlock.indexOf("resetConfirm");
+  const calibEscIdx = keyBlock.indexOf('mapper.configActive');
+  assert.ok(confirmEscIdx >= 0 && calibEscIdx > confirmEscIdx, 'Escape must cancel #resetConfirm before exiting calibration');
+  assert.match(html, /try\s*\{\s*localStorage\.removeItem\('maptastic\.layers'\)\s*;?\s*\}\s*catch/);
+});
+

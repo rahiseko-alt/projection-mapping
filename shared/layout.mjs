@@ -198,3 +198,15 @@ export function defaultSurfaceQuads(n, width = 1280, height = 720) {
   }));
 }
 
+/** 「初期状態に戻す」で保存する初期配置（1面・補正なし・黒く塗る区域なし・フチの光切・返事の文字入）。 */
+export function initialLayout(width = 1280, height = 720) {
+  return {
+    count: 1,
+    edges: false,
+    reply: true,
+    surfaces: defaultSurfaceQuads(1, width, height),
+    masks: [],
+  };
+}
+
+
