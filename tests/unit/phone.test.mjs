@@ -31,3 +31,18 @@ test('同じ Wi-Fi の住所を選び、自分自身の住所は見分ける', (
   assert.ok(isLoopback('::ffff:127.0.0.1'));
   assert.ok(!isLoopback('192.168.1.5'));
 });
+
+test('仮想アダプタ（WSL/VirtualBox）より Wi-Fi を優先して選ぶ', () => {
+  const ifaces = {
+    'vEthernet (WSL)': [{ family: 'IPv4', address: '172.24.0.1', internal: false }],
+    'VirtualBox Host-Only': [{ family: 'IPv4', address: '192.168.56.1', internal: false }],
+    'Wi-Fi': [{ family: 'IPv4', address: '192.168.1.23', internal: false }],
+  };
+  assert.equal(lanAddress(ifaces), '192.168.1.23');
+});
+
+test('ping の疎通確認合図を受け付ける', () => {
+  const g = createPhoneGate();
+  assert.deepEqual(g.accept({ type: 'ping' }), { type: 'ping' });
+});
+

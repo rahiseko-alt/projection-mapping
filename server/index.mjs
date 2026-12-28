@@ -78,6 +78,10 @@ async function handlePhoneHttps(req, res) {
   const reqUrl = new URL(req.url, 'https://localhost');
   let p;
   try { p = decodeURIComponent(reqUrl.pathname); } catch { res.writeHead(400).end(); return; }
+  if (p === '/phone-signal' && req.method === 'POST') {
+    await handlePhoneSignalPost(req, res, reqUrl, { requireToken: true });
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
   if (!PHONE_FILES.has(p)) { res.writeHead(403).end(); return; }
   if (p === '/phone') p = '/phone.html';
@@ -175,7 +179,12 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   let p;
   try { p = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end(); return; }
-  // ほかの機械（スマホ）から見られるのは、スマホ用のページだけ
+  // ほかの機械（スマホ）から見られるのは、スマホ用のページと通信口だけ
+  if (p === '/phone-signal' && req.method === 'POST') {
+    if (!isLoopback(req.socket.remoteAddress) && !PHONE) { res.writeHead(403).end(); return; }
+    await handlePhoneSignalPost(req, res, url, { requireToken: false });
+    return;
+  }
   if (!isLoopback(req.socket.remoteAddress)) { if (!PHONE || !PHONE_FILES.has(p)) { res.writeHead(403).end(); return; } }
   if (p === '/phone') p = '/phone.html';
   if (p === '/api/layout') {
@@ -292,29 +301,106 @@ server.on('upgrade', (req, socket, head) => {
   if (pathname === '/phone-ws' && PHONE && (origin === `http://${LAN}:${PORT}` || (local && localOrigins.includes(origin)))) return phones.handleUpgrade(req, socket, head, (ws) => phones.emit('connection', ws, req));
   socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy();
 });
+const httpPhones = new Map();
+const totalPhoneCount = () => phones.clients.size + httpPhones.size;
+
+async function handlePhoneMessage(m, { replyOk, getLastCamGesture, setLastCamGesture }) {
+  if (m.type === 'ping') return;
+  if (m.type === 'speech') { if (replyOk) replyOk(); await director.onSpeech(m.text); }
+  else if (m.type === 'touch') { broadcast({ type: 'touch', x: m.x, y: m.y, tap: m.tap }); if (m.tap) await director.onGesture({ kind: 'phone' }); }
+  else if (m.type === 'vision') {
+    broadcast({ ...m, type: 'phone_vision' });
+    if (m.burst && Date.now() - getLastCamGesture() > 1500) {
+      setLastCamGesture(Date.now());
+      await director.onGesture({ kind: 'phone_cam' });
+    }
+  } else if (m.type === 'vision_stop') {
+    broadcast({ type: 'phone_vision_stop' });
+  }
+}
+
+setInterval(() => {
+  const now = Date.now();
+  let removed = 0;
+  for (const [id, entry] of httpPhones.entries()) {
+    if (now - entry.lastSeen > 15000) {
+      httpPhones.delete(id);
+      removed++;
+    }
+  }
+  if (removed > 0) {
+    broadcast({ type: 'phones', count: totalPhoneCount() });
+    if (totalPhoneCount() === 0) broadcast({ type: 'phone_vision_stop' });
+  }
+}, 5000).unref();
+
+async function handlePhoneSignalPost(req, res, reqUrl, { requireToken }) {
+  if (requireToken && !validPhoneToken(reqUrl.searchParams.get('k'))) {
+    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'unauthorized' }));
+    return;
+  }
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 16384) {
+      res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'payload too large' }));
+      return;
+    }
+  }
+  let raw;
+  try { raw = JSON.parse(body); } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'invalid json' }));
+    return;
+  }
+  if (!raw || typeof raw !== 'object') {
+    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'invalid json' }));
+    return;
+  }
+  const cid = String(raw.cid || 'anon').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'anon';
+  let entry = httpPhones.get(cid);
+  if (!entry) {
+    if (httpPhones.size >= 32) {
+      res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'too many phones' }));
+      return;
+    }
+    entry = { gate: createPhoneGate(), lastSeen: Date.now(), lastCamGesture: 0 };
+    httpPhones.set(cid, entry);
+    broadcast({ type: 'phones', count: totalPhoneCount() });
+  }
+  entry.lastSeen = Date.now();
+  const m = entry.gate.accept(raw);
+  if (!m || !open) {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+      .end(JSON.stringify({ ok: true, accepted: false }));
+    return;
+  }
+  try {
+    await handlePhoneMessage(m, {
+      getLastCamGesture: () => entry.lastCamGesture,
+      setLastCamGesture: (v) => { entry.lastCamGesture = v; },
+    });
+  } catch (e) { console.error(e); }
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    .end(JSON.stringify({ ok: true, accepted: true, type: m.type }));
+}
+
 phones.on('connection', (ws) => {
   const gate = createPhoneGate();
   let lastCamGesture = 0;
-  broadcast({ type: 'phones', count: phones.clients.size });
+  broadcast({ type: 'phones', count: totalPhoneCount() });
   ws.on('close', () => {
-    broadcast({ type: 'phones', count: phones.clients.size });
-    if (phones.clients.size === 0) broadcast({ type: 'phone_vision_stop' });
+    broadcast({ type: 'phones', count: totalPhoneCount() });
+    if (totalPhoneCount() === 0) broadcast({ type: 'phone_vision_stop' });
   });
   ws.on('message', async (data) => {
     const m = gate.accept(String(data));
     if (!m || !open) return;
     try {
-      if (m.type === 'speech') { ws.send(JSON.stringify({ type: 'ok' })); await director.onSpeech(m.text); }
-      else if (m.type === 'touch') { broadcast({ type: 'touch', x: m.x, y: m.y, tap: m.tap }); if (m.tap) await director.onGesture({ kind: 'phone' }); }
-      else if (m.type === 'vision') {
-        broadcast({ ...m, type: 'phone_vision' });
-        if (m.burst && Date.now() - lastCamGesture > 1500) {
-          lastCamGesture = Date.now();
-          await director.onGesture({ kind: 'phone_cam' });
-        }
-      } else if (m.type === 'vision_stop') {
-        broadcast({ type: 'phone_vision_stop' });
-      }
+      await handlePhoneMessage(m, {
+        replyOk: () => ws.send(JSON.stringify({ type: 'ok' })),
+        getLastCamGesture: () => lastCamGesture,
+        setLastCamGesture: (v) => { lastCamGesture = v; },
+      });
     } catch (e) { console.error(e); }
   });
 });

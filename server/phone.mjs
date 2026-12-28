@@ -13,11 +13,25 @@ function clamp01(v) {
   return n < 0 ? 0 : n > 1 ? 1 : +n.toFixed(4);
 }
 
-/** このパソコンの、同じ Wi-Fi から届く住所（IPv4）を選ぶ。無ければ null。 */
+const VIRTUAL_IFACE_RE = /(vethernet|wsl|docker|vmware|virtualbox|vbox|hyper-v|tailscale|zerotier|bluetooth|loopback|hamachi|^tun|^tap|^utun|^br-|^virbr)/i;
+const PHYSICAL_IFACE_RE = /(wi-?fi|wlan|ethernet|en0|eth0)/i;
+const PRIVATE_IPV4_RE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+
+/** このパソコンの、同じ Wi-Fi から届く住所（IPv4）を選ぶ。仮想アダプタは後回しにし、無ければ null。 */
 export function lanAddress(ifaces = os.networkInterfaces()) {
-  const all = Object.values(ifaces).flat().filter((i) => i && (i.family === 'IPv4' || i.family === 4) && !i.internal);
-  const priv = all.find((i) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address));
-  return (priv || all[0])?.address || null;
+  const candidates = [];
+  for (const [name, list] of Object.entries(ifaces || {})) {
+    for (const i of list || []) {
+      if (!i || (i.family !== 'IPv4' && i.family !== 4) || i.internal || !i.address) continue;
+      const isVirt = VIRTUAL_IFACE_RE.test(name);
+      const isPhys = !isVirt && PHYSICAL_IFACE_RE.test(name);
+      const isPriv = PRIVATE_IPV4_RE.test(i.address);
+      const score = (isVirt ? 0 : 10) + (isPriv ? 4 : 0) + (isPhys ? 2 : 0);
+      candidates.push({ address: i.address, score });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.address || null;
 }
 
 /** 1台のスマホから届く合図を、決まりの範囲と回数に収める。 */
@@ -74,6 +88,9 @@ export function createPhoneGate({ now = () => Date.now() } = {}) {
       }
       if (m.type === 'vision_stop') {
         return { type: 'vision_stop' };
+      }
+      if (m.type === 'ping') {
+        return { type: 'ping' };
       }
       return null;
     },

@@ -77,7 +77,9 @@ import { createPhoneVisionAnalyzer, analyzeStaticImage, ANALYZE_SIZE } from '/sh
 
 const $ = (id) => document.getElementById(id);
 let ws = null, lastTouch = 0;
+const cid = Math.random().toString(36).slice(2, 12);
 let stream = null, facing = 'environment', useColor = true, running = false, timer = null;
+let httpOk = false, wsFails = 0, wsRetryT = null, visionInFlight = false, statusLockUntil = 0;
 const analyzer = createPhoneVisionAnalyzer(ANALYZE_SIZE);
 
 const work = document.createElement('canvas');
@@ -88,27 +90,85 @@ const video = $('cam');
 const overlay = $('overlay');
 const octx = overlay.getContext('2d');
 
-function setStatus(text, ok = false) {
+function setStatus(text, ok = false, { lockMs = 0 } = {}) {
+  if (lockMs <= 0 && Date.now() < statusLockUntil) return;
   const el = $('st');
   el.textContent = text;
   el.classList.toggle('ok', ok);
+  if (lockMs > 0) statusLockUntil = Date.now() + lockMs;
+}
+
+async function postSignal(payload) {
+  try {
+    const res = await fetch(`/phone-signal${location.search || ''}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, cid }),
+    });
+    if (res.status === 401) {
+      setStatus('接続が古くなりました', false, { lockMs: 5000 });
+      showCamError('接続の合言葉が古くなっています。パソコンのQRコードを読み直してください。');
+      return false;
+    }
+    if (!res.ok) return false;
+    httpOk = true;
+    if (!(ws && ws.readyState === 1)) setStatus('つながりました', true);
+    if (payload.type === 'speech') setStatus('届きました', true, { lockMs: 1800 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function connect() {
+  clearTimeout(wsRetryT);
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}/phone-ws${location.search || ''}`);
-  ws.onopen = () => setStatus('つながりました', true);
-  ws.onclose = () => { setStatus('つなぎ直しています…', false); setTimeout(connect, 2500); };
+  try {
+    ws = new WebSocket(`${proto}//${location.host}/phone-ws${location.search || ''}`);
+  } catch {
+    ws = null;
+    wsFails++;
+    if (!httpOk) setStatus('つなぎ直しています…', false);
+    if (!(httpOk && wsFails >= 2)) wsRetryT = setTimeout(connect, 2500);
+    return;
+  }
+  ws.onopen = () => {
+    wsFails = 0;
+    setStatus('つながりました', true);
+  };
+  ws.onclose = () => {
+    ws = null;
+    wsFails++;
+    if (!httpOk) setStatus('つなぎ直しています…', false);
+    if (!(httpOk && wsFails >= 2)) wsRetryT = setTimeout(connect, 2500);
+  };
+  ws.onerror = () => {
+    // onclose 側で再接続または HTTPS 通信への切り替えを処理する
+  };
   ws.onmessage = (e) => {
     try {
-      if (JSON.parse(e.data).type === 'ok') setStatus('届きました', true);
+      if (JSON.parse(e.data).type === 'ok') setStatus('届きました', true, { lockMs: 1800 });
     } catch {}
   };
 }
+postSignal({ type: 'ping' });
 connect();
+setInterval(() => {
+  if (!(ws && ws.readyState === 1)) postSignal({ type: 'ping' });
+}, 8000);
 
 const send = (o) => {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify(o));
+    return;
+  }
+  if (o.type === 'vision') {
+    if (visionInFlight) return;
+    visionInFlight = true;
+    postSignal(o).finally(() => { visionInFlight = false; });
+    return;
+  }
+  postSignal(o);
 };
 
 function showCamError(msg) {
@@ -159,7 +219,7 @@ function stopCamera() {
 }
 
 function tick() {
-  if (!running || video.readyState < 2) return;
+  if (!running || video.readyState < 2 || video.videoWidth <= 0) return;
   wctx.drawImage(video, 0, 0, ANALYZE_SIZE.w, ANALYZE_SIZE.h);
   const rgba = wctx.getImageData(0, 0, ANALYZE_SIZE.w, ANALYZE_SIZE.h).data;
   const res = analyzer.analyze(rgba, { mirror: facing === 'user' });
@@ -167,32 +227,57 @@ function tick() {
   drawOverlay(res);
 }
 
+function waitVideoReady(vid, timeoutMs = 2000) {
+  if (vid.readyState >= 2 && vid.videoWidth > 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(t);
+      vid.removeEventListener('loadedmetadata', done);
+      vid.removeEventListener('canplay', done);
+      resolve();
+    };
+    const t = setTimeout(done, timeoutMs);
+    vid.addEventListener('loadedmetadata', done);
+    vid.addEventListener('canplay', done);
+  });
+}
+
 async function startCamera() {
   showCamError('');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showCamError('この開き方では生カメラを使えません。下の「写真で映して反応させる」を使ってください（またはアドレスの https:// から開いてください）。');
+    showCamError('この開き方では生カメラを使えません。右上のメニューから Safari / Chrome で開くか、下の「写真で映して反応させる」を使ってください。');
     return;
   }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false,
-    });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+    } catch (firstErr) {
+      if (firstErr && (firstErr.name === 'NotAllowedError' || firstErr.name === 'SecurityError')) throw firstErr;
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('autoplay', '');
     video.srcObject = stream;
     video.classList.toggle('mirror', facing === 'user');
-    await video.play();
+    await video.play().catch(() => {});
+    await waitVideoReady(video, 2000);
     analyzer.reset();
     running = true;
     $('previewBox').classList.add('on');
     const b = $('camToggle');
     b.textContent = 'カメラを止める';
     b.classList.add('active');
-    timer = setInterval(tick, 85);
+    timer = setInterval(tick, 95);
   } catch (e) {
     showCamError(
       e && e.name === 'NotAllowedError'
-        ? 'カメラの使用が許可されていません。設定で許可するか、下の「写真で映して反応させる」を使ってください。'
-        : 'カメラを始められませんでした。下の「写真で映して反応させる」も使えます。'
+        ? 'カメラの使用が許可されていません。Safari / Chrome で開き直して許可するか、下の「写真で映して反応させる」を使ってください。'
+        : 'カメラを始められませんでした。QR読み取りアプリ内なら Safari / Chrome で開き直すか、下の「写真で映して反応させる」を使ってください。'
     );
   }
 }
@@ -212,8 +297,7 @@ $('flipCam').onclick = async () => {
 
 $('captureBg').onclick = () => {
   analyzer.captureBackground();
-  setStatus('背景を覚えました', true);
-  setTimeout(() => { if (ws && ws.readyState === 1) setStatus('つながりました', true); }, 1800);
+  setStatus('背景を覚えました', true, { lockMs: 1800 });
 };
 
 $('colorToggle').onclick = (e) => {
@@ -222,28 +306,40 @@ $('colorToggle').onclick = (e) => {
   e.currentTarget.textContent = useColor ? '色に反応：入' : '色に反応：切';
 };
 
+function decodeImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ img, cleanup: () => URL.revokeObjectURL(url) });
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('load failed')); };
+    img.src = url;
+  });
+}
+
 $('snapBtn').onclick = () => $('snapFile').click();
 $('snapFile').onchange = async (e) => {
   const f = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!f) return;
   showCamError('');
+  let loaded = null;
   try {
-    const bmp = await createImageBitmap(f);
-    wctx.drawImage(bmp, 0, 0, ANALYZE_SIZE.w, ANALYZE_SIZE.h);
+    loaded = await decodeImageFile(f);
+    wctx.drawImage(loaded.img, 0, 0, ANALYZE_SIZE.w, ANALYZE_SIZE.h);
     const rgba = wctx.getImageData(0, 0, ANALYZE_SIZE.w, ANALYZE_SIZE.h).data;
     const res = analyzeStaticImage(rgba, ANALYZE_SIZE.w, ANALYZE_SIZE.h);
-    octx.drawImage(bmp, 0, 0, overlay.width, overlay.height);
-    if (bmp.close) bmp.close();
+    octx.drawImage(loaded.img, 0, 0, overlay.width, overlay.height);
     send({ type: 'vision', ...res, useColor });
     if (res.color && useColor) {
       $('colorPill').hidden = false;
       $('swatchDot').style.background = res.color;
       $('colorLabel').textContent = '写真に反応しました';
     }
-    setStatus('写真を送りました', true);
+    setStatus('写真を送りました', true, { lockMs: 1800 });
   } catch {
     showCamError('写真を読み込めませんでした。別の写真で試してください。');
+  } finally {
+    if (loaded) loaded.cleanup();
   }
 };
 

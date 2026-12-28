@@ -182,11 +182,14 @@ test('スマホカメラをつなぐボタン・反応バー・HTTPS自動起動
   assert.ok(serverSrc.includes("p === '/api/phone/enable'"), 'server should expose POST /api/phone/enable');
   assert.ok(serverSrc.includes('ensurePhoneHttps'), 'server should start companion HTTPS server');
   assert.ok(serverSrc.includes("broadcast({ ...m, type: 'phone_vision' })"), 'phone_vision broadcast must not let m.type overwrite type');
+  assert.ok(serverSrc.includes("p === '/phone-signal'"), 'server should handle POST /phone-signal fallback');
 
   const phoneHtml = readFileSync(path.join(root, 'stage/phone.html'), 'utf8');
   assert.ok(phoneHtml.includes('/shared/phone-vision.mjs'), 'phone.html should import shared analyzer');
   assert.ok(phoneHtml.includes('capture="environment"'), 'phone.html should include photo fallback');
   assert.ok(phoneHtml.includes('camera') || phoneHtml.includes('カメラを始めて映す'), 'phone.html should offer live camera button');
+  assert.ok(phoneHtml.includes('/phone-signal'), 'phone.html should include HTTPS POST fallback');
+  assert.ok(phoneHtml.includes('{ video: true, audio: false }'), 'phone.html should fall back to basic video constraints');
   for (const bad of ['映像配信', 'ミラーリング', 'ライブストリーミング', 'シーン', 'モード', 'レイヤー', 'キャンバス']) {
     assert.equal(phoneHtml.includes(bad), false, `phone.html should avoid "${bad}"`);
   }
