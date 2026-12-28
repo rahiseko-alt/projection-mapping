@@ -53,6 +53,8 @@ button,input,select{font:inherit}
 #panel .confirm-bar p{margin:0;color:var(--ink);font-size:13px}
 #panel .ok-note{margin-top:8px;color:var(--acc);font-size:13px}
 #panel .ok-note[hidden]{display:none}
+#panel .phone-swatch{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.65);background:var(--acc);flex:0 0 auto}
+#panel #phoneCamStatus{color:var(--ink);font-size:13px;flex:1 1 200px}
 #panel input{flex:1 1 200px;height:40px;border-radius:20px;border:1px solid var(--line);background:#0b0d12;color:var(--ink);padding:0 14px}
 #panel.hide{display:none}
 #masks{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:8}
@@ -100,10 +102,18 @@ body.auto{cursor:none}
   </div>
   <div class="row">
     <div class="ctl"><button class="main" id="go" type="button" title="カメラで手や人の動きを読み取り始めます">カメラを起動して始める</button><span class="help">カメラを使って、手や体の動きに光を反応させます</span></div>
+    <div class="ctl"><button class="main" id="phoneCamBtn" type="button" aria-pressed="false" title="QRコードを出してスマホのカメラに映った動き・形・色に光を反応させます">スマホカメラをつなぐ</button><span class="help">スマホでQRを読み、カメラに映った手・物・色に光を反応させます</span></div>
     <div class="ctl"><button id="snd" type="button" aria-pressed="false" title="場面に合った音を出したり止めたりします">音を鳴らす</button><span class="help">いまの場面に合った音のオン／オフを切り替えます</span></div>
     <div class="ctl"><button id="illustToggle" type="button" aria-pressed="false" title="手やマウスで引っ張って伸ばせる伸縮イラストを出します">イラストを伸ばす</button><span class="help">手やマウスで引っ張って伸ばせる伸縮イラストを出します</span></div>
     <div class="ctl"><button id="watercolorToggle" type="button" aria-pressed="false" title="触れると絵の具が広がり、声や拍手で旅先が変わる水彩画を出します（W）">水彩の旅</button><span class="help">触れると絵の具が広がり、声や拍手で旅先が変わります</span></div>
     <div class="ctl"><button id="calib" type="button" aria-pressed="false" title="白い丸をドラッグして投影面を箱や壁の角に合わせます（M）">位置合わせ(M)</button><span class="help">白い丸を箱や壁の角へ動かし、映る位置を合わせます（M／Esc）</span></div>
+  </div>
+  <div id="phoneCamBar" class="seg" hidden role="group" aria-label="スマホカメラの反応設定">
+    <span id="phoneCamSwatch" class="phone-swatch" aria-hidden="true"></span>
+    <span id="phoneCamStatus">スマホで左下のQRを読み、「詳細」から進んでカメラを許可してください</span>
+    <button id="phoneColorSync" type="button" aria-pressed="true" title="スマホカメラに映った物の色に光の色を合わせます">映った色に合わせる：入</button>
+    <button id="phoneAuraToggle" type="button" aria-pressed="true" title="スマホカメラに映った物の輪郭をやわらかく光らせます">映った輪郭を光らせる：入</button>
+    <button id="phoneCamHideQr" type="button" title="左下のQRコードを閉じます（つないだまま使えます）">QRを隠す</button>
   </div>
   <div id="illustBar" class="seg" hidden role="group" aria-label="イラスト伸縮の設定">
     <select id="illustSelect" aria-label="イラストを選ぶ" title="表示する伸縮イラストを選びます"></select>
@@ -179,6 +189,7 @@ import {createStretchView} from "/stretch-view.mjs";
 import {WATERCOLOR_THEMES,pickWatercolorByKeyword} from "/shared/watercolor.mjs";
 import {BUILTIN_WATERCOLORS} from "/watercolors.mjs";
 import {createWatercolorView} from "/watercolor-view.mjs";
+import {VISION_GRID,decodeField,paletteFromColor} from "/shared/phone-vision.mjs";
 const audio=createAudio(),SOUNDS={};
 const MOVES=Object.fromEntries(BUILTIN_FORMS.map(f=>[f.id,f]));
 // 新しく作った場面を受付役から受け取り、同じ確かめ方を通ったものだけを使う
@@ -195,10 +206,12 @@ let illustOn=false,stretchView=null,stretchMode='rubber',lastStepT=performance.n
 let watercolorOn=false,watercolorView=null,wcItems=[...BUILTIN_WATERCOLORS],wcImportedCount=0,wcIndex=0,wcRevealMode='paint',wcLastClap=0;
 const pointers=new Map();
 let hoverHand=null,customIllusts=[],mediaIllusts=[],currentIllustUrl=BUILTIN_ILLUSTS[0].url;
+let phoneVision=null,phoneTargets=[],phoneVisionT=null,phoneColorSync=true,phoneAuraOn=true,lastPhoneColorMs=0;
 function pulseEdge(v=1){edgePulse=Math.max(edgePulse,v)}
 const INITIAL_SCENE={form:'swarm',colors:['#7fe3d0','#3aa8c1','#e8fff9'],speed:1,count:550};
 const INITIAL_BG_OPACITY=0.55;
 const INITIAL_VOLUME=0.5;
+let baseSceneColors=[...INITIAL_SCENE.colors];
 const S={...INITIAL_SCENE,colors:[...INITIAL_SCENE.colors]};
 const history=[];
 let W=0,H=0,parts=[],showShadow=false,hands=null,pose=null,lastVT=-1,fists=[false,false],targets=[],people=0;
@@ -215,7 +228,9 @@ fill();
 function apply(raw,source){
   if(watercolorOn&&source!=='reset')return;
   const {scene}=sanitizeScene(raw);
-  Object.assign(S,scene);fill();
+  Object.assign(S,scene);
+  baseSceneColors=[...S.colors];
+  fill();
   if(scene.form){showMedia(scene.form);history.push(scene.form);if(history.length>10)history.shift();audio.setScene(soundFor(scene.form,SOUNDS));pulseEdge(0.65)}
   $('formName').textContent=FORMS[S.form];
   if(scene.reply)say(scene.reply);
@@ -229,7 +244,7 @@ function connect(){
   try{ws=new WebSocket(`ws://${location.host}/ws`)}catch(e){return setTimeout(connect,3000)}
   ws.onopen=()=>{$('link').textContent='接続中'};
   ws.onclose=()=>{$('link').textContent='未接続（キーワードで反応）';ws=null;setTimeout(connect,3000)};
-  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.type==='scene')apply(m.scene,m.source||'agent');if(m.type==='power')setPower(m.open);if(m.type==='touch')phoneTouch(m);if(m.type==='phones')$('phones').textContent=m.count};
+  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.type==='scene')apply(m.scene,m.source||'agent');else if(m.type==='power')setPower(m.open);else if(m.type==='touch')phoneTouch(m);else if(m.type==='phones')$('phones').textContent=m.count;else if(m.type==='phone_vision')onPhoneVision(m);else if(m.type==='phone_vision_stop')clearPhoneVision()};
 }
 function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
 connect();
@@ -291,16 +306,39 @@ function onVision(m){
 const cam=$('camview'),cctx=cam.getContext('2d');let camOn=false;
 function setCamView(on){camOn=on;cam.classList.toggle('on',on);$('camv').setAttribute('aria-pressed',String(on))}
 function drawCamView(){
-  if(!camOn||video.readyState<2)return;
+  if(!camOn)return;
   const w=cam.width,h=cam.height;
-  cctx.save();cctx.translate(w,0);cctx.scale(-1,1);cctx.drawImage(video,0,0,w,h);cctx.restore();
-  for(let i=0;i<lastLm.length;i++){
-    const lm=lastLm[i];cctx.fillStyle='#7fe3d0';
-    for(const [x,y] of lm){cctx.beginPath();cctx.arc((1-x)*w,y*h,2.5,0,6.283);cctx.fill()}
-    const [tx,ty]=lm[8];const grabbing=targets[i]&&targets[i].grab;cctx.strokeStyle=grabbing?'#ff6b6b':'#ffe066';cctx.lineWidth=3;cctx.beginPath();cctx.arc((1-tx)*w,ty*h,9,0,6.283);cctx.stroke();
+  if(video.readyState>=2){
+    cctx.save();cctx.translate(w,0);cctx.scale(-1,1);cctx.drawImage(video,0,0,w,h);cctx.restore();
+    for(let i=0;i<lastLm.length;i++){
+      const lm=lastLm[i];cctx.fillStyle='#7fe3d0';
+      for(const [x,y] of lm){cctx.beginPath();cctx.arc((1-x)*w,y*h,2.5,0,6.283);cctx.fill()}
+      const [tx,ty]=lm[8];const grabbing=targets[i]&&targets[i].grab;cctx.strokeStyle=grabbing?'#ff6b6b':'#ffe066';cctx.lineWidth=3;cctx.beginPath();cctx.arc((1-tx)*w,ty*h,9,0,6.283);cctx.stroke();
+    }
+    cctx.fillStyle='rgba(0,0,0,.55)';cctx.fillRect(0,h-22,w,22);cctx.fillStyle='#fff';cctx.font='13px sans-serif';
+    cctx.fillText(lastLm.length?`手を${lastLm.length}つ発見（黄＝開く 赤＝つまむ/握る）`:'手が見つかりません',8,h-7);
+    return;
   }
-  cctx.fillStyle='rgba(0,0,0,.55)';cctx.fillRect(0,h-22,w,22);cctx.fillStyle='#fff';cctx.font='13px sans-serif';
-  cctx.fillText(lastLm.length?`手を${lastLm.length}つ発見（黄＝開く 赤＝つまむ/握る）`:'手が見つかりません',8,h-7);
+  if(!phoneVision)return;
+  cctx.fillStyle='#090c12';cctx.fillRect(0,0,w,h);
+  const f=phoneVision.field;
+  if(f){
+    const gw=VISION_GRID.w,gh=VISION_GRID.h,cw=w/gw,ch=h/gh;
+    cctx.fillStyle=phoneVision.color||S.colors[0]||'#7fe3d0';
+    for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){
+      const v=f[gy*gw+gx]/255;
+      if(v<0.12)continue;
+      cctx.globalAlpha=Math.min(0.85,v*0.9);
+      cctx.fillRect(gx*cw,gy*ch,cw+0.5,ch+0.5);
+    }
+    cctx.globalAlpha=1;
+  }
+  for(const pt of phoneTargets){
+    cctx.strokeStyle=pt.fist?'#ff6b6b':'#ffe066';cctx.lineWidth=3;
+    cctx.beginPath();cctx.arc((pt.x/W)*w,(pt.y/H)*h,10,0,6.283);cctx.stroke();
+  }
+  cctx.fillStyle='rgba(0,0,0,.62)';cctx.fillRect(0,h-22,w,22);cctx.fillStyle='#fff';cctx.font='13px sans-serif';
+  cctx.fillText(phoneTargets.length?`スマホカメラ受信中（動き ${phoneTargets.length}点）`:'スマホカメラ受信中（待機）',8,h-7);
 }
 // 光の側にも、手を見つけた場所に輪を出す（小窓を出しているときだけ）
 function drawAim(){
@@ -407,22 +445,163 @@ function phoneTouch(m){
   if(m.tap){if(watercolorOn&&watercolorView)watercolorView.splash(f.x,f.y,1.15);else burst(f);audio.chime()}
 }
 let qrGen=0;
+function updatePhoneCamUI(){
+  const btn=$('phoneCamBtn'),bar=$('phoneCamBar');
+  if(!btn||!bar)return;
+  const qrOn=$('qr').classList.contains('on');
+  const active=qrOn||!!phoneVision;
+  btn.setAttribute('aria-pressed',String(active));
+  btn.textContent=phoneVision?'スマホカメラ受信中':(qrOn?'スマホカメラ接続待ち':'スマホカメラをつなぐ');
+  bar.hidden=!active;
+  const colBtn=$('phoneColorSync');
+  colBtn.setAttribute('aria-pressed',String(phoneColorSync));
+  colBtn.textContent=phoneColorSync?'映った色に合わせる：入':'映った色に合わせる：切';
+  const auraBtn=$('phoneAuraToggle');
+  auraBtn.setAttribute('aria-pressed',String(phoneAuraOn));
+  auraBtn.textContent=phoneAuraOn?'映った輪郭を光らせる：入':'映った輪郭を光らせる：切';
+  $('phoneCamHideQr').hidden=!qrOn;
+}
+function clearPhoneVision(){
+  clearTimeout(phoneVisionT);phoneVisionT=null;
+  const hadVision=!!phoneVision;
+  phoneVision=null;phoneTargets=[];
+  if(hadVision&&!hands&&!pointers.size)targets=[];
+  if(hadVision&&!watercolorOn&&phoneColorSync){
+    S.colors=[...baseSceneColors];
+    parts.forEach((p,i)=>p.c=S.colors[i%3]);
+  }
+  const stEl=$('phoneCamStatus');
+  if(stEl&&$('qr').classList.contains('on'))stEl.textContent='スマホで左下のQRを読み、「詳細」から進んでカメラを許可してください';
+  $('phoneCamSwatch').style.background=baseSceneColors[0]||'#7fe3d0';
+  updatePhoneCamUI();
+}
+function onPhoneVision(m){
+  if(!isOpenNow)return;
+  const field=m.field?decodeField(m.field,VISION_GRID.w*VISION_GRID.h):null;
+  const rawPts=Array.isArray(m.points)?m.points:[];
+  phoneTargets=rawPts.map((p,i)=>({
+    id:'phone'+i,
+    x:p.x*W,
+    y:p.y*H,
+    fist:!!m.burst,
+    grab:!!m.burst||p.strength>0.65,
+    strength:p.strength,
+    kind:p.kind,
+  }));
+  phoneVision={
+    field,
+    color:m.color||null,
+    colorStrength:Number(m.colorStrength)||0,
+    motion:Number(m.motion)||0,
+    brightness:Number(m.brightness)||0,
+    burst:!!m.burst,
+    useColor:m.useColor!==false,
+  };
+  clearTimeout(phoneVisionT);
+  phoneVisionT=setTimeout(clearPhoneVision,2500);
+  if(!hands||!lastLm.length)targets=phoneTargets;
+  if(m.burst){
+    const pt=phoneTargets[0]||{x:W*0.5,y:H*0.5};
+    if(watercolorOn&&watercolorView)watercolorView.splash(pt.x,pt.y,1.25);
+    else burst(pt);
+    pulseEdge(1);
+    audio.chime();
+  }
+  const now=performance.now();
+  if(phoneColorSync&&phoneVision.useColor&&phoneVision.color&&phoneVision.colorStrength>=0.25&&!watercolorOn&&now-lastPhoneColorMs>250){
+    lastPhoneColorMs=now;
+    S.colors=paletteFromColor(phoneVision.color);
+    parts.forEach((p,i)=>p.c=S.colors[i%3]);
+  }
+  $('phoneCamSwatch').style.background=phoneVision.color||S.colors[0]||'#7fe3d0';
+  $('phoneCamStatus').textContent=phoneTargets.length
+    ?`スマホカメラ受信中（動き ${phoneTargets.length}点${phoneVision.color&&phoneColorSync&&phoneVision.useColor?'・色連動中':''}）`
+    :'スマホカメラ受信中（かざすと反応します）';
+  updatePhoneCamUI();
+}
+function drawPhoneAura(){
+  if(!phoneAuraOn||!phoneVision||!phoneVision.field||watercolorOn)return;
+  const f=phoneVision.field,gw=VISION_GRID.w,gh=VISION_GRID.h,cw=W/gw,ch=H/gh;
+  const col=phoneVision.color||S.colors[0]||'#7fe3d0';
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){
+    const v=f[gy*gw+gx]/255;
+    if(v<0.14)continue;
+    const cx=(gx+0.5)*cw,cy=(gy+0.5)*ch,r=Math.max(cw,ch)*(0.95+v*0.65);
+    const g=ctx.createRadialGradient(cx,cy,0,cx,cy,r);
+    g.addColorStop(0,col);
+    g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.globalAlpha=Math.min(0.28,v*0.24);
+    ctx.fillStyle=g;
+    ctx.beginPath();ctx.arc(cx,cy,r,0,6.283);ctx.fill();
+  }
+  ctx.restore();
+}
 function markQr(on){const b=$('qrToggle');if(!b)return;b.textContent=on?'QRコード：表示中':'QRコード(Q)';b.setAttribute('aria-pressed',String(on))}
 async function toggleQr(force,quiet){
   const gen=++qrGen;
   const q=$('qr');const on=force??!q.classList.contains('on');
-  if(on&&!q.innerHTML){try{const r=await (await fetch('/api/phone')).json();if(gen!==qrGen)return;if(!r.url){if(!quiet){const t='スマホ参加は止まっています（show.json の phone）';if(replyOn)say(t);else{const err=$('err');err.hidden=false;err.textContent=t}}markQr(q.classList.contains('on'));return}q.innerHTML=r.svg+'<div>スマホで読む</div>'}catch(e){if(gen!==qrGen)return;markQr(q.classList.contains('on'));return}}
+  if(on&&!q.innerHTML){
+    try{
+      let r=await (await fetch('/api/phone')).json();
+      if(gen!==qrGen)return;
+      if(!r.url&&!quiet){
+        const en=await fetch('/api/phone/enable',{method:'POST'});
+        if(gen!==qrGen)return;
+        if(en.ok)r=await en.json();
+      }
+      if(gen!==qrGen)return;
+      if(!r.svg){
+        if(!quiet){
+          const t='スマホカメラ用の接続を開けませんでした';
+          if(replyOn)say(t);else{const err=$('err');err.hidden=false;err.textContent=t}
+        }
+        markQr(q.classList.contains('on'));
+        updatePhoneCamUI();
+        return;
+      }
+      q.innerHTML=r.svg+'<div>スマホで読む</div>';
+      if(!r.url&&r.localHttpsUrl&&!quiet){
+        $('phoneCamStatus').textContent='Wi-Fi が見つからないため、このパソコン内用のQRを出しています';
+      }
+    }catch(e){
+      if(gen!==qrGen)return;
+      markQr(q.classList.contains('on'));
+      updatePhoneCamUI();
+      return;
+    }
+  }
   if(gen!==qrGen)return;
   q.classList.toggle('on',on);
   markQr(q.classList.contains('on'));
+  updatePhoneCamUI();
 }
+$('phoneCamBtn').onclick=async e=>{
+  e.currentTarget.blur();
+  await toggleQr(true,false);
+};
+$('phoneColorSync').onclick=e=>{
+  phoneColorSync=!phoneColorSync;
+  if(!phoneColorSync&&!watercolorOn){S.colors=[...baseSceneColors];parts.forEach((p,i)=>p.c=S.colors[i%3])}
+  updatePhoneCamUI();
+  e.currentTarget.blur();
+};
+$('phoneAuraToggle').onclick=e=>{phoneAuraOn=!phoneAuraOn;updatePhoneCamUI();e.currentTarget.blur()};
+$('phoneCamHideQr').onclick=e=>{toggleQr(false,true);e.currentTarget.blur()};
 // ---- 人の形（光が人をよけて流れる） ----
 let body=null,bodyOn=true;
 function bodyAt(x,y){
-  // 画面の位置を、カメラの映像の位置に戻して（前向きなので左右反転）升目を見る
-  const vw=video.videoWidth||640,vh=video.videoHeight||480,s=Math.max(W/vw,H/vh),dw=vw*s,dh=vh*s;
-  const nx=1-(x+(dw-W)/2)/dw,ny=(y+(dh-H)/2)/dh;
-  return sample(body,nx,ny,1,1,false);
+  if(body){
+    // 画面の位置を、カメラの映像の位置に戻して（前向きなので左右反転）升目を見る
+    const vw=video.videoWidth||640,vh=video.videoHeight||480,s=Math.max(W/vw,H/vh),dw=vw*s,dh=vh*s;
+    const nx=1-(x+(dw-W)/2)/dw,ny=(y+(dh-H)/2)/dh;
+    return sample(body,nx,ny,1,1,false);
+  }
+  if(bodyOn&&phoneVision&&phoneVision.field){
+    return sample(phoneVision.field,x,y,W,H,false,VISION_GRID.w,VISION_GRID.h);
+  }
+  return 0;
 }
 function markBody(){const b=$('body');b.textContent=bodyOn?'人の形をよける':'人の形を無視';b.setAttribute('aria-pressed',String(bodyOn))}
 function burst(f){pulseEdge(1);for(const p of parts){const dx=p.x-f.x,dy=p.y-f.y,d=Math.hypot(dx,dy)+1;if(d<260){p.vx+=dx/d*14;p.vy+=dy/d*14}}}
@@ -589,8 +768,10 @@ function step(){
   if(illustOn||watercolorOn){ctx.clearRect(0,0,W,H)}
   else{ctx.globalCompositeOperation='destination-out';ctx.fillStyle='rgba(0,0,0,.2)';ctx.fillRect(0,0,W,H);ctx.globalCompositeOperation='source-over'}
   if(showShadow&&video.readyState>=2){const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(W/vw,H/vh);ctx.save();ctx.globalAlpha=.12;ctx.translate(W,0);ctx.scale(-1,1);ctx.drawImage(video,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s);ctx.restore()}
+  drawPhoneAura();
   listenStep();
   const sp=S.speed*speedBoost(earEnergy),t=nowMs/1000;
+  const hasField=!!body||(bodyOn&&!!(phoneVision&&phoneVision.field));
   ctx.save();
   if(illustOn)ctx.globalAlpha=0.35;
   else if(watercolorOn)ctx.globalAlpha=0.2;
@@ -598,13 +779,15 @@ function step(){
     const p=parts[i],f=focusFor(i),dx=f.x-p.x,dy=f.y-p.y,d=Math.hypot(dx,dy)+.01;
     const form=MOVES[S.form]||MOVES.swarm;
     try{form.move(p,f,t,sp,W,H,dx,dy,d,Math)}catch(e){S.form='swarm';continue}
-    if(body){const {fx,fy}=pushOut(bodyAt,p.x,p.y,W/GRID.w,H/GRID.h);p.vx+=fx;p.vy+=fy}
+    if(hasField){const {fx,fy}=pushOut(bodyAt,p.x,p.y,W/(body?GRID.w:VISION_GRID.w),H/(body?GRID.h:VISION_GRID.h));p.vx+=fx;p.vy+=fy}
     advance(p,form,W,H);
     ctx.fillStyle=p.c;
     if(form.draw==='streak')ctx.fillRect(p.x,p.y,1.2,4+p.k*5);else{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.283);ctx.fill()}
   }
   ctx.restore();
-  const activeHands=hands?targets:[...pointers.values(),...(hoverHand&&!pointers.size?[hoverHand]:[])];
+  const activeHands=hands
+    ?(lastLm.length?targets:phoneTargets)
+    :[...pointers.values(),...(hoverHand&&!pointers.size?[hoverHand]:[]),...(!pointers.size?phoneTargets:[])];
   if(watercolorOn&&watercolorView){
     const titleCrop=surfaceSpecs(surfaceList.length)[0].crop;
     watercolorView.updateAndDraw(ctx,W,H,activeHands,dtMs,{earEnergy,showTitle:replyOn,titleCrop});
@@ -974,7 +1157,10 @@ async function resetToInitialState(){
   populateWatercolorSelect();
   showShadow=false;$('shadow').setAttribute('aria-pressed','false');
   bodyOn=true;body=null;markBody();
+  phoneColorSync=true;phoneAuraOn=true;
+  baseSceneColors=[...INITIAL_SCENE.colors];
   await toggleQr(false,true);
+  clearPhoneVision();
   edgePulse=0;
   history.length=0;
   Object.assign(S,INITIAL_SCENE,{colors:[...INITIAL_SCENE.colors]});
