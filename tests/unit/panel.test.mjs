@@ -142,3 +142,25 @@ test('完全リセット処理と Escape 優先順・localStorage 保護が実�
   assert.match(html, /try\s*\{\s*rec\.start\(\)/, 'rec.start should be guarded against synchronous exceptions');
 });
 
+test('水彩の旅ボタン・操作バー・Wショートカット・リセット解除が実装されている', () => {
+  assert.match(basicHtml, /id="watercolorToggle"[^>]*title="([^"]+)"[^>]*>水彩の旅<\/button>/);
+  assert.match(basicHtml, /id="watercolorBar"[^>]*\bhidden\b/);
+  for (const id of ['watercolorSelect', 'wcPrev', 'wcNext', 'wcRevealMode', 'wcFill', 'wcImportBtn', 'wcImportFile', 'wcStatus']) {
+    assert.ok(basicHtml.includes(`id="${id}"`), `basic panel should contain #${id}`);
+  }
+  assert.ok(moreHtml.includes('W 水彩の旅'), 'keyboard note should mention W 水彩の旅');
+  const talkStart = html.indexOf('function talk(');
+  const talkEnd = html.indexOf("$('talk').onsubmit", talkStart);
+  assert.ok(html.slice(talkStart, talkEnd).includes('pickWatercolorByKeyword'), 'talk() should route keywords to watercolors');
+  const resetStart = html.indexOf('async function resetToInitialState(');
+  const resetEnd = html.indexOf('function drawMasks(', resetStart);
+  assert.ok(html.slice(resetStart, resetEnd).includes('await setWatercolorOn(false);'), 'resetToInitialState() should turn off watercolor mode');
+  assert.ok(html.includes("e.key==='w'||e.key==='W'"), 'keydown should handle W shortcut');
+  assert.ok(html.includes('titleCrop'), 'stage should pass first surface crop as titleCrop (ADR-0001)');
+  assert.ok(html.includes('wcShowGen'), 'showWatercolorAt should guard against stale loadItem completions');
+  assert.ok(html.includes('watercolorView.clearState()'), 'resetToInitialState should clear watercolor view buffers');
+  const serverSrc = readFileSync(path.join(root, 'server/index.mjs'), 'utf8');
+  assert.ok(serverSrc.includes('sec-fetch-site') && serverSrc.includes('localOrigins.includes(origin)'), 'import endpoint should enforce local Origin/Sec-Fetch-Site');
+});
+
+

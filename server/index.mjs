@@ -22,6 +22,7 @@ import { listMedia, MEDIA_TYPES } from './media.mjs';
 import { createReadStream, rmSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { PID_FILE_REL, readPidFile } from './sync.mjs';
+import { listWatercolors, importWatercolorBuffer, MAX_IMPORT_BYTES } from './watercolor.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8787);
@@ -73,6 +74,39 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); return;
   }
   if (p === '/api/media') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(await listMedia(mediaDir))); return; }
+  if (p === '/api/watercolors' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ items: await listWatercolors(root) }));
+    return;
+  }
+  if (p === '/api/watercolors/import' && req.method === 'POST') {
+    const localOrigins = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
+    const origin = req.headers.origin;
+    const fetchSite = req.headers['sec-fetch-site'];
+    if ((origin && !localOrigins.includes(origin)) || (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: '許可されていない送信元です' }));
+      return;
+    }
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of req) {
+      total += chunk.length;
+      if (total > MAX_IMPORT_BYTES) {
+        res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'ファイルが大きすぎます' }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    }
+    let filename = 'upload.bin';
+    try { if (req.headers['x-file-name']) filename = decodeURIComponent(String(req.headers['x-file-name'])); } catch {}
+    const r = await importWatercolorBuffer({ root, filename, buffer: Buffer.concat(chunks) });
+    if (!r.added.length) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: '読み込める画像が見つかりませんでした', skipped: r.skipped }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ added: r.added, skipped: r.skipped, items: await listWatercolors(root) }));
+    return;
+  }
   if (p.startsWith('/media/')) { await sendMedia(req, res, p); return; }
   if (p === '/api/forms') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(customForms.loaded)); return; }
   if (p === '/') p = '/index.html';
@@ -92,7 +126,9 @@ async function sendMedia(req, res, p) {
   if (!file.startsWith(mediaDir + path.sep) || !type) { res.writeHead(403).end(); return; }
   const st = await stat(file).catch(() => null);
   if (!st?.isFile()) { res.writeHead(404).end(); return; }
-  const extra = type === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Content-Type-Options': 'nosniff' } : {};
+  const extra = type === 'image/svg+xml'
+    ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Content-Type-Options': 'nosniff' }
+    : { 'X-Content-Type-Options': 'nosniff' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const start = m[1] ? Number(m[1]) : Math.max(0, st.size - Number(m[2]));

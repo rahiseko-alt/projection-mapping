@@ -102,6 +102,7 @@ body.auto{cursor:none}
     <div class="ctl"><button class="main" id="go" type="button" title="カメラで手や人の動きを読み取り始めます">カメラを起動して始める</button><span class="help">カメラを使って、手や体の動きに光を反応させます</span></div>
     <div class="ctl"><button id="snd" type="button" aria-pressed="false" title="場面に合った音を出したり止めたりします">音を鳴らす</button><span class="help">いまの場面に合った音のオン／オフを切り替えます</span></div>
     <div class="ctl"><button id="illustToggle" type="button" aria-pressed="false" title="手やマウスで引っ張って伸ばせる伸縮イラストを出します">イラストを伸ばす</button><span class="help">手やマウスで引っ張って伸ばせる伸縮イラストを出します</span></div>
+    <div class="ctl"><button id="watercolorToggle" type="button" aria-pressed="false" title="触れると絵の具が広がり、声や拍手で旅先が変わる水彩画を出します（W）">水彩の旅</button><span class="help">触れると絵の具が広がり、声や拍手で旅先が変わります</span></div>
     <div class="ctl"><button id="calib" type="button" aria-pressed="false" title="白い丸をドラッグして投影面を箱や壁の角に合わせます（M）">位置合わせ(M)</button><span class="help">白い丸を箱や壁の角へ動かし、映る位置を合わせます（M／Esc）</span></div>
   </div>
   <div id="illustBar" class="seg" hidden role="group" aria-label="イラスト伸縮の設定">
@@ -110,6 +111,16 @@ body.auto{cursor:none}
     <input id="illustFile" type="file" accept="image/*" hidden>
     <button id="stretchMode" type="button" aria-pressed="false" title="離すと戻る「ゴム」と形を残す「粘土」を切り替えます">ゴム（戻る）</button>
     <button id="resetIllust" type="button" title="伸ばしたイラストを元の形に戻します（R）">形を戻す</button>
+  </div>
+  <div id="watercolorBar" class="seg" hidden role="group" aria-label="水彩の旅の設定">
+    <select id="watercolorSelect" aria-label="水彩画を選ぶ" title="映す水彩画を選びます"></select>
+    <button id="wcPrev" type="button" title="前の水彩画へ戻ります">前へ</button>
+    <button id="wcNext" type="button" title="次の水彩画へ進みます">次へ</button>
+    <button id="wcRevealMode" type="button" aria-pressed="false" title="なぞって滲ませるか、全体を最初から映すかを切り替えます">なぞって滲ませる</button>
+    <button id="wcFill" type="button" title="絵の具を画面全体へ広げます">全部ひろげる</button>
+    <button id="wcImportBtn" type="button" title="ZIPファイルや画像を取り込みます（画面へのドロップでも可）">ZIP / 画像を取り込む</button>
+    <input id="wcImportFile" type="file" accept=".zip,.jpg,.jpeg,.png,.webp,.gif" multiple hidden>
+    <span id="wcStatus" class="wc-status"></span>
   </div>
   <form class="row" id="talk"><input id="msg" maxlength="80" autocomplete="off" placeholder="光に話しかける（試し用）" aria-label="光に話しかける" title="言葉を入力して場面を変え、光から返事をもらいます"><button type="submit" title="入力した言葉を光に送ります">送る</button></form>
   <p id="err" hidden></p>
@@ -148,7 +159,7 @@ body.auto{cursor:none}
       <div class="ctl"><button id="body" type="button" aria-pressed="true" title="光の粒が人の形をよけて流れるか切り替えます">人の形をよける</button><span class="help">光の粒が人の体のまわりをよけて流れるか切り替えます</span></div>
     </div>
     <div class="sec-title">キーボード操作のめやす</div>
-    <p class="keys-note">M 位置合わせ ／ I イラスト（R 形を戻す） ／ E フチの光 ／ T 返事の文字 ／ K 黒く塗る区域 ／ Q QRコード ／ C カメラ小窓 ／ H 操作板を隠す ／ F 全画面</p>
+    <p class="keys-note">M 位置合わせ ／ I イラスト（R 形を戻す） ／ W 水彩の旅（R 滲み直し） ／ E フチの光 ／ T 返事の文字 ／ K 黒く塗る区域 ／ Q QRコード ／ C カメラ小窓 ／ H 操作板を隠す ／ F 全画面</p>
   </div>
 </div>
 <script src="/vendor/matter/matter.min.js"></script>
@@ -165,6 +176,9 @@ import {surfaceSpecs,defaultSurfaceQuads,initialLayout} from "/shared/layout.mjs
 import {detectHandGrab} from "/shared/stretch.mjs";
 import {BUILTIN_ILLUSTS} from "/illusts.mjs";
 import {createStretchView} from "/stretch-view.mjs";
+import {WATERCOLOR_THEMES,pickWatercolorByKeyword} from "/shared/watercolor.mjs";
+import {BUILTIN_WATERCOLORS} from "/watercolors.mjs";
+import {createWatercolorView} from "/watercolor-view.mjs";
 const audio=createAudio(),SOUNDS={};
 const MOVES=Object.fromEntries(BUILTIN_FORMS.map(f=>[f.id,f]));
 // 新しく作った場面を受付役から受け取り、同じ確かめ方を通ったものだけを使う
@@ -178,6 +192,7 @@ const master=document.createElement('canvas'),ctx=master.getContext('2d');
 let mapper=null,layout={count:1,edges:false,reply:true,surfaces:[],masks:[]},saveT=null;
 let edgeOn=false,replyOn=true,edgePulse=0;
 let illustOn=false,stretchView=null,stretchMode='rubber',lastStepT=performance.now();
+let watercolorOn=false,watercolorView=null,wcItems=[...BUILTIN_WATERCOLORS],wcImportedCount=0,wcIndex=0,wcRevealMode='paint',wcLastClap=0;
 const pointers=new Map();
 let hoverHand=null,customIllusts=[],mediaIllusts=[],currentIllustUrl=BUILTIN_ILLUSTS[0].url;
 function pulseEdge(v=1){edgePulse=Math.max(edgePulse,v)}
@@ -190,7 +205,7 @@ let W=0,H=0,parts=[],showShadow=false,hands=null,pose=null,lastVT=-1,fists=[fals
 const auto={t:0};
 
 // ---- 画面の大きさ ----
-function resize(){W=innerWidth;H=innerHeight;master.width=W;master.height=H;if(stretchView)stretchView.resize(W,H)}
+function resize(){W=innerWidth;H=innerHeight;master.width=W;master.height=H;if(stretchView)stretchView.resize(W,H);if(watercolorView)watercolorView.resize(W,H)}
 addEventListener('resize',resize);resize();
 
 // ---- 粒 ----
@@ -198,6 +213,7 @@ function mk(i){return{x:Math.random()*W,y:Math.random()*H,vx:0,vy:0,c:S.colors[i
 function fill(){const n=S.count;while(parts.length<n)parts.push(mk(parts.length));parts.length=n;parts.forEach((p,i)=>p.c=S.colors[i%3])}
 fill();
 function apply(raw,source){
+  if(watercolorOn&&source!=='reset')return;
   const {scene}=sanitizeScene(raw);
   Object.assign(S,scene);fill();
   if(scene.form){showMedia(scene.form);history.push(scene.form);if(history.length>10)history.shift();audio.setScene(soundFor(scene.form,SOUNDS));pulseEdge(0.65)}
@@ -221,6 +237,10 @@ connect();
 // ---- 言葉 ----
 function talk(text){
   text=String(text||'').trim();if(!text)return;
+  if(watercolorOn&&wcItems.length){
+    const hit=pickWatercolorByKeyword(text,wcItems,wcIndex);
+    if(hit&&(hit.matched||!(ws&&ws.readyState===1))){showWatercolorAt(hit.index);return}
+  }
   if(ws&&ws.readyState===1)send({type:'speech',text,history});
   else apply(pickByKeyword(text,history),'keyword');
 }
@@ -260,7 +280,7 @@ function onVision(m){
   lastLm=m.hands;
   targets=m.hands.map((lm,i)=>{
     const g=detectHandGrab(lm,coverMap);
-    if(g.fist&&!fists[i]){burst(g);audio.chime();send({type:'gesture',kind:'fist'})}
+    if(g.fist&&!fists[i]){if(watercolorOn&&watercolorView)watercolorView.splash(g.x,g.y,1.15);else burst(g);audio.chime();send({type:'gesture',kind:'fist'})}
     fists[i]=g.fist;return{id:'hand'+i,...g};
   });
   if(m.people!==null){people=m.people;audio.setPresence(people)}
@@ -302,7 +322,8 @@ addEventListener('pointerdown',e=>{
   const f={x:e.clientX,y:e.clientY};
   if(pointers.size<2||pointers.has(e.pointerId))pointers.set(e.pointerId,{id:'p'+e.pointerId,...f,grab:true});
   targets=[{id:'p'+e.pointerId,...f,fist:true,grab:true}];
-  if(!illustOn){burst(f);audio.chime();send({type:'gesture',kind:'fist'})}
+  if(watercolorOn&&watercolorView){watercolorView.splash(f.x,f.y,1.2);audio.chime();send({type:'gesture',kind:'fist'})}
+  else if(!illustOn){burst(f);audio.chime();send({type:'gesture',kind:'fist'})}
 });
 function releasePointer(e){
   pointers.delete(e.pointerId);
@@ -312,7 +333,13 @@ addEventListener('pointerup',releasePointer);
 addEventListener('pointercancel',releasePointer);
 addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault()});
 addEventListener('drop',e=>{
-  const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
+  const files=e.dataTransfer&&e.dataTransfer.files?[...e.dataTransfer.files]:[];
+  if(!files.length)return;
+  const hasZip=files.some(f=>/\.zip$/i.test(f.name||''));
+  if(hasZip||files.length>1||(watercolorOn&&files.some(f=>f.type&&f.type.startsWith('image/')))){
+    e.preventDefault();importWatercolorFiles(files);return;
+  }
+  const f=files[0];
   if(!f||!f.type||!f.type.startsWith('image/'))return;
   e.preventDefault();addCustomIllustFile(f);
 });
@@ -360,7 +387,15 @@ function listenStep(){
   ear.an.getFloatTimeDomainData(earBuf);let sum=0;for(const v of earBuf)sum+=v*v;
   const r=ear.listener.push(Math.sqrt(sum/earBuf.length)*3,performance.now());
   earEnergy=r.energy;
-  if(r.hit){burst({x:W*(.25+Math.random()*.5),y:H*(.3+Math.random()*.4)});send({type:'gesture',kind:'clap'})}
+  if(r.hit){
+    const pt={x:W*(.25+Math.random()*.5),y:H*(.3+Math.random()*.4)};
+    if(watercolorOn&&watercolorView){
+      watercolorView.splash(pt.x,pt.y,1.3);
+      const now=performance.now();
+      if(now-wcLastClap>1500&&wcItems.length>1){wcLastClap=now;showWatercolorAt((wcIndex+1)%wcItems.length)}
+    }else burst(pt);
+    send({type:'gesture',kind:'clap'});
+  }
 }
 function markEar(on){const b=$('ear');b.textContent=on?'音への反応を止める':'周りの音に反応';b.setAttribute('aria-pressed',String(on))}
 // ---- スマホから参加（なでると光が寄り、たたくとはじける） ----
@@ -369,7 +404,7 @@ function phoneTouch(m){
   if(!isOpenNow)return;
   const f={x:m.x*W,y:m.y*H};
   if(!hands||!targets.length){targets=[{...f,fist:!!m.tap}];clearTimeout(phoneT);phoneT=setTimeout(()=>{if(!hands)targets=[]},1500)}
-  if(m.tap){burst(f);audio.chime()}
+  if(m.tap){if(watercolorOn&&watercolorView)watercolorView.splash(f.x,f.y,1.15);else burst(f);audio.chime()}
 }
 let qrGen=0;
 function markQr(on){const b=$('qrToggle');if(!b)return;b.textContent=on?'QRコード：表示中':'QRコード(Q)';b.setAttribute('aria-pressed',String(on))}
@@ -551,13 +586,14 @@ function focusFor(i){
 function step(){
   detect();
   const nowMs=performance.now(),dtMs=Math.min(16.666,Math.max(4,nowMs-lastStepT));lastStepT=nowMs;
-  if(illustOn){ctx.clearRect(0,0,W,H)}
+  if(illustOn||watercolorOn){ctx.clearRect(0,0,W,H)}
   else{ctx.globalCompositeOperation='destination-out';ctx.fillStyle='rgba(0,0,0,.2)';ctx.fillRect(0,0,W,H);ctx.globalCompositeOperation='source-over'}
   if(showShadow&&video.readyState>=2){const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(W/vw,H/vh);ctx.save();ctx.globalAlpha=.12;ctx.translate(W,0);ctx.scale(-1,1);ctx.drawImage(video,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s);ctx.restore()}
   listenStep();
   const sp=S.speed*speedBoost(earEnergy),t=nowMs/1000;
   ctx.save();
   if(illustOn)ctx.globalAlpha=0.35;
+  else if(watercolorOn)ctx.globalAlpha=0.2;
   for(let i=0;i<parts.length;i++){
     const p=parts[i],f=focusFor(i),dx=f.x-p.x,dy=f.y-p.y,d=Math.hypot(dx,dy)+.01;
     const form=MOVES[S.form]||MOVES.swarm;
@@ -568,8 +604,11 @@ function step(){
     if(form.draw==='streak')ctx.fillRect(p.x,p.y,1.2,4+p.k*5);else{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.283);ctx.fill()}
   }
   ctx.restore();
-  if(illustOn&&stretchView){
-    const activeHands=hands?targets:[...pointers.values(),...(hoverHand&&!pointers.size?[hoverHand]:[])];
+  const activeHands=hands?targets:[...pointers.values(),...(hoverHand&&!pointers.size?[hoverHand]:[])];
+  if(watercolorOn&&watercolorView){
+    const titleCrop=surfaceSpecs(surfaceList.length)[0].crop;
+    watercolorView.updateAndDraw(ctx,W,H,activeHands,dtMs,{earEnergy,showTitle:replyOn,titleCrop});
+  }else if(illustOn&&stretchView){
     const sr=stretchView.updateAndDraw(ctx,W,H,activeHands,dtMs);
     if(sr.activeGrabs>0&&sr.maxDisplacement>35)pulseEdge(0.4);
   }
@@ -712,6 +751,7 @@ async function selectIllust(url){
 async function setIllustOn(on){
   illustOn=!!on;
   if(!illustOn)pointers.clear();
+  else if(watercolorOn)await setWatercolorOn(false);
   updateIllustUI();
   if(illustOn){
     await refreshIllustMedia();
@@ -719,6 +759,7 @@ async function setIllustOn(on){
   }
 }
 async function addCustomIllustFile(file){
+  if(watercolorOn)await setWatercolorOn(false);
   const url=URL.createObjectURL(file);
   const name=file.name||'選んだ画像';
   customIllusts.push({id:'u:'+customIllusts.length,name,url});
@@ -735,6 +776,144 @@ $('pickIllust').onclick=e=>{$('illustFile').click();e.currentTarget.blur()};
 $('illustFile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)addCustomIllustFile(f);e.target.value=''};
 $('stretchMode').onclick=e=>{stretchMode=stretchMode==='clay'?'rubber':'clay';if(stretchView)stretchView.setMode(stretchMode);updateIllustUI();e.currentTarget.blur()};
 $('resetIllust').onclick=e=>{if(stretchView)stretchView.reset();e.currentTarget.blur()};
+
+// ---- 水彩の旅（触れると絵の具が生き出す・声で旅する水彩画） ----
+function updateWatercolorUI(){
+  const b=$('watercolorToggle');
+  b.setAttribute('aria-pressed',String(watercolorOn));
+  b.textContent=watercolorOn?'水彩の旅：入':'水彩の旅';
+  $('watercolorBar').hidden=!watercolorOn;
+  const full=wcRevealMode==='full';
+  $('wcRevealMode').setAttribute('aria-pressed',String(full));
+  $('wcRevealMode').textContent=full?'全体を映す':'なぞって滲ませる';
+  $('wcStatus').textContent=wcImportedCount>0
+    ?`取り込み済み ${wcImportedCount}枚`
+    :'お試し4枚（ZIPや画像をドロップで追加）';
+}
+function populateWatercolorSelect(){
+  const sel=$('watercolorSelect');
+  sel.innerHTML='';
+  wcItems.forEach((item,i)=>{
+    const opt=document.createElement('option');
+    opt.value=String(i);
+    opt.textContent=item.region?`${item.title}（${item.region}）`:item.title;
+    if(i===wcIndex)opt.selected=true;
+    sel.appendChild(opt);
+  });
+}
+function ensureWatercolorView(){
+  if(watercolorView)return watercolorView;
+  watercolorView=createWatercolorView();
+  watercolorView.resize(W,H);
+  watercolorView.setRevealMode(wcRevealMode);
+  return watercolorView;
+}
+async function refreshWatercolors(){
+  try{
+    const res=await fetch('/api/watercolors');
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const data=await res.json();
+    if(Array.isArray(data.items)&&data.items.length>0){
+      wcItems=data.items;
+      wcImportedCount=data.items.length;
+    }else{
+      wcItems=[...BUILTIN_WATERCOLORS];
+      wcImportedCount=0;
+    }
+  }catch(e){
+    if(!wcItems.length){wcItems=[...BUILTIN_WATERCOLORS];wcImportedCount=0}
+  }
+  if(wcIndex>=wcItems.length)wcIndex=0;
+  populateWatercolorSelect();
+  updateWatercolorUI();
+}
+let wcGen=0;
+let wcShowGen=0;
+async function showWatercolorAt(idx,{announce=true}={}){
+  if(!wcItems.length)return;
+  const gen=wcGen;
+  const showId=++wcShowGen;
+  wcIndex=((Number(idx)||0)%wcItems.length+wcItems.length)%wcItems.length;
+  populateWatercolorSelect();
+  const item=wcItems[wcIndex];
+  const v=ensureWatercolorView();
+  try{
+    const theme=await v.loadItem(item);
+    if(!theme||gen!==wcGen||showId!==wcShowGen||!watercolorOn)return;
+    Object.assign(S,theme.scene,{colors:[...theme.scene.colors]});
+    fill();
+    $('formName').textContent=FORMS[S.form];
+    audio.setScene(theme.sound);
+    pulseEdge(0.7);
+    if(announce&&item.reply)say(item.reply);
+  }catch(e){
+    if(gen!==wcGen||showId!==wcShowGen||!watercolorOn)return;
+    const err=$('err');err.hidden=false;err.textContent='水彩画を読み込めませんでした';
+  }
+}
+async function setWatercolorOn(on){
+  const gen=++wcGen;
+  wcShowGen++;
+  watercolorOn=!!on;
+  if(watercolorOn&&illustOn){illustOn=false;pointers.clear();updateIllustUI()}
+  if(!watercolorOn&&watercolorView)watercolorView.cancelLoad();
+  updateWatercolorUI();
+  if(watercolorOn){
+    await refreshWatercolors();
+    if(gen!==wcGen||!watercolorOn)return;
+    await showWatercolorAt(wcIndex,{announce:false});
+  }
+}
+async function importWatercolorFiles(fileList){
+  const files=[...fileList];
+  if(!files.length)return;
+  const gen=++wcGen;
+  const err=$('err');err.hidden=true;
+  $('wcStatus').textContent='取り込み中…';
+  let addedTotal=0;
+  let skippedTotal=0;
+  for(const f of files){
+    try{
+      const res=await fetch('/api/watercolors/import',{
+        method:'POST',
+        headers:{'X-File-Name':encodeURIComponent(f.name||'upload.bin')},
+        body:await f.arrayBuffer(),
+      });
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok)throw new Error(data.error||'取り込みに失敗しました');
+      addedTotal+=Array.isArray(data.added)?data.added.length:0;
+      skippedTotal+=Array.isArray(data.skipped)?data.skipped.length:0;
+    }catch(e){
+      if(gen===wcGen){err.hidden=false;err.textContent='水彩画を取り込めませんでした：'+String(e&&e.message||e)}
+    }
+  }
+  await refreshWatercolors();
+  if(gen!==wcGen||illustOn){updateWatercolorUI();return}
+  if(addedTotal>0){
+    wcIndex=0;
+    watercolorOn=true;
+    updateWatercolorUI();
+    if(skippedTotal>0)$('wcStatus').textContent=`取り込み済み ${wcImportedCount}枚（${skippedTotal}件スキップ）`;
+    await showWatercolorAt(0,{announce:true});
+  }else{
+    updateWatercolorUI();
+  }
+}
+populateWatercolorSelect();
+updateWatercolorUI();
+$('watercolorToggle').onclick=e=>{setWatercolorOn(!watercolorOn);e.currentTarget.blur()};
+$('watercolorSelect').onchange=e=>{showWatercolorAt(Number(e.target.value));e.currentTarget.blur()};
+$('wcPrev').onclick=e=>{showWatercolorAt(wcIndex-1);e.currentTarget.blur()};
+$('wcNext').onclick=e=>{showWatercolorAt(wcIndex+1);e.currentTarget.blur()};
+$('wcRevealMode').onclick=e=>{
+  wcRevealMode=wcRevealMode==='full'?'paint':'full';
+  if(watercolorView)watercolorView.setRevealMode(wcRevealMode);
+  updateWatercolorUI();
+  e.currentTarget.blur();
+};
+$('wcFill').onclick=e=>{if(watercolorView)watercolorView.fillAll();e.currentTarget.blur()};
+$('wcImportBtn').onclick=e=>{$('wcImportFile').click();e.currentTarget.blur()};
+$('wcImportFile').onchange=e=>{if(e.target.files&&e.target.files.length)importWatercolorFiles(e.target.files);e.target.value=''};
 
 // ---- 展示用（?auto=1）: 操作板を隠し、カメラと音を自動で始める ----
 let autoStartT=null,autoRetryT=null;
@@ -789,6 +968,10 @@ async function resetToInitialState(){
   pointers.clear();hoverHand=null;
   await setIllustOn(false);
   populateIllustSelect();
+  wcRevealMode='paint';wcIndex=0;wcLastClap=0;
+  if(watercolorView){watercolorView.clearState();watercolorView.setRevealMode('paint')}
+  await setWatercolorOn(false);
+  populateWatercolorSelect();
   showShadow=false;$('shadow').setAttribute('aria-pressed','false');
   bodyOn=true;body=null;markBody();
   await toggleQr(false,true);
@@ -871,7 +1054,11 @@ addEventListener('keydown',e=>{
   if(e.key==='q'||e.key==='Q')toggleQr();
   if(e.key==='c'||e.key==='C')setCamView(!camOn);
   if(e.key==='i'||e.key==='I')setIllustOn(!illustOn);
-  if((e.key==='r'||e.key==='R')&&illustOn&&stretchView)stretchView.reset();
+  if(e.key==='w'||e.key==='W')setWatercolorOn(!watercolorOn);
+  if(e.key==='r'||e.key==='R'){
+    if(watercolorOn&&watercolorView)watercolorView.clearReveal();
+    else if(illustOn&&stretchView)stretchView.reset();
+  }
   if(e.key==='e'||e.key==='E'){edgeOn=!edgeOn;updateLayoutUI();saveLayout(true)}
   if(e.key==='t'||e.key==='T'){replyOn=!replyOn;updateLayoutUI();saveLayout(true)}
   if(e.key==='f'||e.key==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
