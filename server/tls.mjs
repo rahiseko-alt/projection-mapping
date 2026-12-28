@@ -157,8 +157,11 @@ export function generateSelfSignedCert({
   };
 }
 
-export async function ensurePhoneCert(certPath, { lanIp = null } = {}) {
-  const wantedIps = [...new Set(['127.0.0.1', ...(lanIp && ipv4ToBytes(lanIp) ? [lanIp] : [])])];
+export async function ensurePhoneCert(certPath, { lanIp = null, lanIps = [] } = {}) {
+  const wantedIps = [...new Set([
+    '127.0.0.1',
+    ...[lanIp, ...(Array.isArray(lanIps) ? lanIps : [])].filter((ip) => ip && ipv4ToBytes(ip)),
+  ])];
   try {
     const saved = JSON.parse(await readFile(certPath, 'utf8'));
     if (saved && typeof saved.key === 'string' && typeof saved.cert === 'string') {

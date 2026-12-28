@@ -113,6 +113,7 @@ body.auto{cursor:none}
     <span id="phoneCamStatus">スマホで左下のQRを読み、「詳細」から進んでカメラを許可してください</span>
     <button id="phoneColorSync" type="button" aria-pressed="true" title="スマホカメラに映った物の色に光の色を合わせます">映った色に合わせる：入</button>
     <button id="phoneAuraToggle" type="button" aria-pressed="true" title="スマホカメラに映った物の輪郭をやわらかく光らせます">映った輪郭を光らせる：入</button>
+    <button id="phoneIpSwitch" type="button" hidden title="Wi-Fiの住所が複数あるときに別の住所へ切り替えます">別の住所に切替</button>
     <button id="phoneCamHideQr" type="button" title="左下のQRコードを閉じます（つないだまま使えます）">QRを隠す</button>
   </div>
   <div id="illustBar" class="seg" hidden role="group" aria-label="イラスト伸縮の設定">
@@ -538,6 +539,19 @@ function drawPhoneAura(){
   }
   ctx.restore();
 }
+let phoneCandidates=[],phoneCurrentIp=null;
+function applyPhoneQrPayload(r){
+  const q=$('qr');
+  phoneCandidates=Array.isArray(r.candidates)?r.candidates:[];
+  phoneCurrentIp=r.lanIp||null;
+  const label=phoneCurrentIp?`スマホで読む<br><small style="font-size:.82em;opacity:.8">${phoneCurrentIp}</small>`:'スマホで読む';
+  q.innerHTML=r.svg+`<div>${label}</div>`;
+  const sw=$('phoneIpSwitch');
+  if(sw){
+    sw.hidden=phoneCandidates.length<=1;
+    if(phoneCurrentIp)sw.textContent=`住所切替(${phoneCurrentIp})`;
+  }
+}
 function markQr(on){const b=$('qrToggle');if(!b)return;b.textContent=on?'QRコード：表示中':'QRコード(Q)';b.setAttribute('aria-pressed',String(on))}
 async function toggleQr(force,quiet){
   const gen=++qrGen;
@@ -561,7 +575,7 @@ async function toggleQr(force,quiet){
         updatePhoneCamUI();
         return;
       }
-      q.innerHTML=r.svg+'<div>スマホで読む</div>';
+      applyPhoneQrPayload(r);
       if(!r.url&&r.localHttpsUrl&&!quiet){
         $('phoneCamStatus').textContent='Wi-Fi が見つからないため、このパソコン内用のQRを出しています';
       }
@@ -577,6 +591,28 @@ async function toggleQr(force,quiet){
   markQr(q.classList.contains('on'));
   updatePhoneCamUI();
 }
+$('phoneIpSwitch').onclick=async e=>{
+  e.currentTarget.blur();
+  if(phoneCandidates.length<=1)return;
+  const idx=phoneCandidates.findIndex(c=>c.address===phoneCurrentIp);
+  const next=phoneCandidates[(idx+1)%phoneCandidates.length];
+  if(!next)return;
+  try{
+    const res=await fetch('/api/phone/enable',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ip:next.address}),
+    });
+    if(!res.ok)return;
+    const r=await res.json();
+    if(r.svg){
+      applyPhoneQrPayload(r);
+      $('qr').classList.add('on');
+      $('phoneCamStatus').textContent=`QRの住所を ${r.lanIp} に切り替えました（読み直してください）`;
+      updatePhoneCamUI();
+    }
+  }catch{}
+};
 $('phoneCamBtn').onclick=async e=>{
   e.currentTarget.blur();
   await toggleQr(true,false);
@@ -1158,6 +1194,8 @@ async function resetToInitialState(){
   showShadow=false;$('shadow').setAttribute('aria-pressed','false');
   bodyOn=true;body=null;markBody();
   phoneColorSync=true;phoneAuraOn=true;
+  phoneCandidates=[];phoneCurrentIp=null;
+  if($('phoneIpSwitch'))$('phoneIpSwitch').hidden=true;
   baseSceneColors=[...INITIAL_SCENE.colors];
   await toggleQr(false,true);
   clearPhoneVision();

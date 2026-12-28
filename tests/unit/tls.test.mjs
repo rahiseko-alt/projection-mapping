@@ -48,6 +48,12 @@ test('ensurePhoneCert は同じ IP なら再利用し、新しい LAN IP が必�
     const x509 = new crypto.X509Certificate(third.cert);
     assert.equal(x509.checkIP('127.0.0.1'), '127.0.0.1');
     assert.equal(x509.checkIP('10.0.0.5'), '10.0.0.5');
+
+    const multi = await ensurePhoneCert(certPath, { lanIps: ['192.168.1.10', '10.0.0.5'] });
+    const mx = new crypto.X509Certificate(multi.cert);
+    assert.equal(mx.checkIP('127.0.0.1'), '127.0.0.1');
+    assert.equal(mx.checkIP('192.168.1.10'), '192.168.1.10');
+    assert.equal(mx.checkIP('10.0.0.5'), '10.0.0.5');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

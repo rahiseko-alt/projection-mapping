@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
-import { createPhoneGate, lanAddress, isLoopback } from './phone.mjs';
+import { createPhoneGate, lanAddress, listLanAddresses, detectDefaultRouteIp, isLoopback } from './phone.mjs';
 import { ensurePhoneCert } from './tls.mjs';
 import { sanitizeLayout, resolveLayout } from '../shared/layout.mjs';
 import { writeFile } from 'node:fs/promises';
@@ -126,12 +126,30 @@ async function listenHttps(srv, preferredPort) {
   return addr && typeof addr === 'object' ? addr.port : preferredPort;
 }
 
-async function ensurePhoneHttps() {
-  if (phoneHttpsInfo) return buildPhonePayload(phoneHttpsInfo);
+async function ensurePhoneHttps({ selectedIp = null } = {}) {
+  const routeIp = await detectDefaultRouteIp();
+  const candidates = listLanAddresses(undefined, { preferredIp: routeIp });
+  const chosenIp = (selectedIp && candidates.some((c) => c.address === selectedIp))
+    ? selectedIp
+    : (candidates[0]?.address || null);
+
+  if (phoneHttpsInfo) {
+    phoneHttpsInfo.candidates = candidates;
+    if (selectedIp && candidates.some((c) => c.address === selectedIp)) {
+      phoneHttpsInfo.lanIp = selectedIp;
+      phoneHttpsInfo.httpsUrl = `https://${selectedIp}:${phoneHttpsInfo.port}/phone?k=${phoneToken}`;
+      phoneHttpsInfo.url = phoneHttpsInfo.httpsUrl;
+      phoneHttpsInfo.httpUrl = PHONE ? `http://${selectedIp}:${PORT}/phone` : null;
+      console.log(`スマホカメラ接続URL（切替）: ${phoneHttpsInfo.url}`);
+    }
+    return buildPhonePayload(phoneHttpsInfo);
+  }
   if (phoneHttpsPromise) return phoneHttpsPromise;
   phoneHttpsPromise = (async () => {
-    const lanIp = lanAddress();
-    const { key, cert } = await ensurePhoneCert(path.join(root, 'logs/.phone-cert.json'), { lanIp });
+    const { key, cert } = await ensurePhoneCert(path.join(root, 'logs/.phone-cert.json'), {
+      lanIp: chosenIp,
+      lanIps: candidates.map((c) => c.address),
+    });
     const srv = https.createServer({ key, cert }, (req, res) => {
       handlePhoneHttps(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); });
     });
@@ -143,7 +161,7 @@ async function ensurePhoneHttps() {
       const allowedOrigins = new Set([
         `https://localhost:${port}`,
         `https://127.0.0.1:${port}`,
-        ...(lanIp ? [`https://${lanIp}:${port}`] : []),
+        ...(phoneHttpsInfo?.candidates || candidates).map((c) => `https://${c.address}:${port}`),
       ]);
       const tokOk = validPhoneToken(reqUrl.searchParams.get('k'));
       if (reqUrl.pathname === '/phone-ws' && tokOk && (!origin || allowedOrigins.has(origin))) {
@@ -154,13 +172,15 @@ async function ensurePhoneHttps() {
     });
     phoneHttpsServer = srv;
     phoneHttpsInfo = {
-      lanIp,
+      lanIp: chosenIp,
+      candidates,
       port,
-      httpsUrl: lanIp ? `https://${lanIp}:${port}/phone?k=${phoneToken}` : null,
-      httpUrl: lanIp && PHONE ? `http://${lanIp}:${PORT}/phone` : null,
+      httpsUrl: chosenIp ? `https://${chosenIp}:${port}/phone?k=${phoneToken}` : null,
+      httpUrl: chosenIp && PHONE ? `http://${chosenIp}:${PORT}/phone` : null,
       localHttpsUrl: `https://127.0.0.1:${port}/phone?k=${phoneToken}`,
-      url: lanIp ? `https://${lanIp}:${port}/phone?k=${phoneToken}` : null,
+      url: chosenIp ? `https://${chosenIp}:${port}/phone?k=${phoneToken}` : null,
     };
+    if (phoneHttpsInfo.url) console.log(`スマホカメラ接続URL: ${phoneHttpsInfo.url}`);
     return buildPhonePayload(phoneHttpsInfo);
   })().catch((err) => {
     phoneHttpsPromise = null;
@@ -214,8 +234,20 @@ async function handle(req, res) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: '許可されていない送信元です' }));
       return;
     }
+    let selectedIp = null;
     try {
-      const payload = await ensurePhoneHttps();
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 1024) break;
+      }
+      if (body.trim()) {
+        const parsed = JSON.parse(body);
+        if (parsed && typeof parsed.ip === 'string') selectedIp = parsed.ip.trim();
+      }
+    } catch {}
+    try {
+      const payload = await ensurePhoneHttps({ selectedIp });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(payload));
     } catch (e) {
       console.error('スマホカメラ用の接続準備に失敗しました:', e);

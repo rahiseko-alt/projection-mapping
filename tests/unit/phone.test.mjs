@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPhoneGate, lanAddress, isLoopback, PHONE_LIMITS } from '../../server/phone.mjs';
+import { createPhoneGate, lanAddress, listLanAddresses, isLoopback, PHONE_LIMITS } from '../../server/phone.mjs';
 
 test('スマホからの言葉は40字まで、5秒に1回まで', () => {
   let t = 0; const g = createPhoneGate({ now: () => t });
@@ -39,6 +39,24 @@ test('仮想アダプタ（WSL/VirtualBox）より Wi-Fi を優先して選ぶ',
     'Wi-Fi': [{ family: 'IPv4', address: '192.168.1.23', internal: false }],
   };
   assert.equal(lanAddress(ifaces), '192.168.1.23');
+});
+
+test('名前の分からない WSL2 住所（172.27.80.1/20）を避け、Wi-Fi や preferredIp を優先する', () => {
+  const ifaces = {
+    'イーサネット 2': [{ family: 'IPv4', address: '172.27.80.1', netmask: '255.255.240.0', internal: false }],
+    'Wi-Fi': [{ family: 'IPv4', address: '192.168.1.15', netmask: '255.255.255.0', internal: false }],
+  };
+  assert.equal(lanAddress(ifaces), '192.168.1.15');
+  const list = listLanAddresses(ifaces);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].address, '192.168.1.15');
+  assert.equal(list[1].address, '172.27.80.1');
+
+  const unnamed = {
+    'Adapter A': [{ family: 'IPv4', address: '192.168.10.5', netmask: '255.255.255.0', internal: false }],
+    'Adapter B': [{ family: 'IPv4', address: '10.0.0.42', netmask: '255.255.255.0', internal: false }],
+  };
+  assert.equal(lanAddress(unnamed, { preferredIp: '10.0.0.42' }), '10.0.0.42');
 });
 
 test('ping の疎通確認合図を受け付ける', () => {

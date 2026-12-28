@@ -376,6 +376,12 @@ $('talk').onsubmit = (e) => {
   setStatus('送りました', true);
   setTimeout(() => { $('send').disabled = false; }, 5000);
 };
+addEventListener('error', (e) => {
+  showCamError('画面で問題が起きました：' + String((e && e.message) || '不明なエラー'));
+});
+addEventListener('unhandledrejection', (e) => {
+  showCamError('処理で問題が起きました：' + String((e && e.reason && e.reason.message) || (e && e.reason) || '不明なエラー'));
+});
 </script>
 </body>
 </html>

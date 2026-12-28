@@ -1,6 +1,7 @@
 // 来場者のスマホから参加する（同じ Wi-Fi の中だけ）。画面の QR コードを読むと /phone が開き、
 // 言葉を送る・画面をなでて光を動かす・カメラに映った動きや色を伝える、ができる。送れるのはこの3つだけで、回数にも上限がある。
 import os from 'node:os';
+import dgram from 'node:dgram';
 
 export const PHONE_LIMITS = { textChars: 40, speechEveryMs: 5000, touchesPerSec: 15, visionPerSec: 15, fieldLen: 24 * 14 };
 
@@ -13,25 +14,76 @@ function clamp01(v) {
   return n < 0 ? 0 : n > 1 ? 1 : +n.toFixed(4);
 }
 
-const VIRTUAL_IFACE_RE = /(vethernet|wsl|docker|vmware|virtualbox|vbox|hyper-v|tailscale|zerotier|bluetooth|loopback|hamachi|^tun|^tap|^utun|^br-|^virbr)/i;
-const PHYSICAL_IFACE_RE = /(wi-?fi|wlan|ethernet|en0|eth0)/i;
-const PRIVATE_IPV4_RE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+const VIRTUAL_IFACE_RE = /(vethernet|wsl|docker|vmware|virtualbox|vbox|hyper-v|tailscale|zerotier|bluetooth|loopback|hamachi|ローカル エリア接続\*|仮想|^tun|^tap|^utun|^br-|^virbr)/i;
+const PHYSICAL_IFACE_RE = /(wi-?fi|wlan|ethernet|イーサネット|en0|eth0|wlan0)/i;
+const HOST_ONLY_GATEWAY_RE = /^(192\.168\.56\.1|192\.168\.137\.1)$/;
 
-/** このパソコンの、同じ Wi-Fi から届く住所（IPv4）を選ぶ。仮想アダプタは後回しにし、無ければ null。 */
-export function lanAddress(ifaces = os.networkInterfaces()) {
-  const candidates = [];
+/** OS の経路表から、実際に外へ出るのに使うローカル IPv4 住所を調べる（通信は送らない）。 */
+export async function detectDefaultRouteIp({ timeoutMs = 300 } = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { socket.close(); } catch {}
+      resolve(val);
+    };
+    let socket;
+    try {
+      socket = dgram.createSocket('udp4');
+    } catch {
+      resolve(null);
+      return;
+    }
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    socket.once('error', () => finish(null));
+    try {
+      socket.connect(80, '8.8.8.8', () => {
+        try {
+          const addr = socket.address()?.address;
+          finish(typeof addr === 'string' && addr !== '0.0.0.0' && addr !== '127.0.0.1' ? addr : null);
+        } catch {
+          finish(null);
+        }
+      });
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+/** 同じ Wi-Fi から届く候補 IPv4 一覧を優先順に返す。WSL 等の仮想住所（例: 172.27.80.1）は後回しにする。 */
+export function listLanAddresses(ifaces = os.networkInterfaces(), { preferredIp = null } = {}) {
+  const bestByIp = new Map();
   for (const [name, list] of Object.entries(ifaces || {})) {
     for (const i of list || []) {
       if (!i || (i.family !== 'IPv4' && i.family !== 4) || i.internal || !i.address) continue;
       const isVirt = VIRTUAL_IFACE_RE.test(name);
       const isPhys = !isVirt && PHYSICAL_IFACE_RE.test(name);
-      const isPriv = PRIVATE_IPV4_RE.test(i.address);
-      const score = (isVirt ? 0 : 10) + (isPriv ? 4 : 0) + (isPhys ? 2 : 0);
-      candidates.push({ address: i.address, score });
+      let score = 0;
+      if (preferredIp && i.address === preferredIp && !isVirt) score += 1000;
+      if (!isVirt) score += 50;
+      if (/^192\.168\./.test(i.address) && !HOST_ONLY_GATEWAY_RE.test(i.address)) score += 20;
+      else if (/^10\./.test(i.address)) score += 15;
+      else if (/^172\.(1[6-9]|2\d|3[01])\./.test(i.address)) score += 5;
+      if (isPhys) score += 6;
+      if (/\.1$/.test(i.address)) score -= 30;
+      if (i.netmask === '255.255.240.0' && /^172\.(1[6-9]|2\d|3[01])\./.test(i.address)) score -= 25;
+      const prev = bestByIp.get(i.address);
+      if (!prev || score > prev.score) {
+        bestByIp.set(i.address, { address: i.address, name, score });
+      }
     }
   }
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates[0]?.address || null;
+  return [...bestByIp.values()]
+    .sort((a, b) => b.score - a.score)
+    .map(({ address, name }) => ({ address, name }));
+}
+
+/** このパソコンの、同じ Wi-Fi から届く最有力住所（IPv4）を選ぶ。無ければ null。 */
+export function lanAddress(ifaces = os.networkInterfaces(), opts = {}) {
+  return listLanAddresses(ifaces, opts)[0]?.address || null;
 }
 
 /** 1台のスマホから届く合図を、決まりの範囲と回数に収める。 */
