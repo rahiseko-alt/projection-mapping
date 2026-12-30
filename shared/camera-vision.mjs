@@ -1,11 +1,8 @@
-// スマホカメラの映像から「動きの位置」「急な動き」「物の形（粗い升目）」「代表の色」を取り出す。
-// 映像そのものは送らず、この解析結果（座標・色・升目）だけを同じ Wi-Fi のパソコンへ送る。
+// パソコンにつながったカメラ（内蔵カメラや、Iriun Webcam / Camo 等でつないだ iPhone のカメラ）の映像から、
+// 「動きの位置」「急な動き」「物の形（粗い輪郭）」「代表の色」をブラウザの中だけで取り出す。
 
 export const VISION_GRID = { w: 24, h: 14 };
-export const FIELD_LEN = VISION_GRID.w * VISION_GRID.h;
 export const ANALYZE_SIZE = { w: 48, h: 28 };
-
-const HEX = '0123456789abcdef';
 
 function clamp01(v) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -72,28 +69,6 @@ export function paletteFromColor(hex) {
     hslToHex(h + 28, Math.max(0.45, sat * 0.9), Math.max(0.38, lum - 0.1)),
     hslToHex(h - 14, Math.min(0.85, sat * 0.65), Math.min(0.92, lum + 0.24)),
   ];
-}
-
-/** 0〜255 の配列を 1 升 1 文字の 16 進文字列へ圧縮する。 */
-export function encodeField(bytes) {
-  let out = '';
-  for (let i = 0; i < bytes.length; i++) {
-    const v = Math.max(0, Math.min(255, bytes[i] | 0));
-    out += HEX[v >>> 4];
-  }
-  return out;
-}
-
-/** 16 進文字列を 0〜255 の配列へ戻す。形式が違えば null。 */
-export function decodeField(hex, len = FIELD_LEN) {
-  if (typeof hex !== 'string' || hex.length !== len) return null;
-  const out = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    const n = parseInt(hex[i], 16);
-    if (Number.isNaN(n)) return null;
-    out[i] = n * 17;
-  }
-  return out;
 }
 
 function lumaOf(r, g, b) {
@@ -177,8 +152,7 @@ function findCentroids(weights, w, h, kind, mirror, maxPoints = 2) {
   const pts = [toPt(cx, cy, Math.max(peak, sum / (w * h * 0.12)))];
   if (maxPoints < 2) return pts;
 
-  // 2つ目の塊（両手など）: 全体重心から最も離れた活発な画素を種にして、2つの塊へ分ける
-  // （左右対称に両手を動かしたときも、平均が真ん中に潰れないようにする）
+  // 左右対称に2つの手や物が動いても真ん中に潰れないよう、最も離れた画素を種に分ける
   let farX = cx, farY = cy, farDistSq = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -196,7 +170,6 @@ function findCentroids(weights, w, h, kind, mirror, maxPoints = 2) {
   const minDistSq = 0.24 * 0.24;
   if (farDistSq < minDistSq * 0.5) return pts;
 
-  // 1つ目の種は「far から最も遠い活発な画素」
   let seed1X = cx, seed1Y = cy, oppDistSq = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -245,7 +218,7 @@ function findCentroids(weights, w, h, kind, mirror, maxPoints = 2) {
   return pts;
 }
 
-export function createPhoneVisionAnalyzer({
+export function createCameraVisionAnalyzer({
   w = ANALYZE_SIZE.w,
   h = ANALYZE_SIZE.h,
   gw = VISION_GRID.w,
@@ -261,7 +234,7 @@ export function createPhoneVisionAnalyzer({
   const motionMap = new Float32Array(n);
   const fgMap = new Float32Array(n);
   const activeMask = new Float32Array(n);
-  const cellRaw = new Uint8Array(gw * gh);
+  const field = new Uint8Array(gw * gh);
 
   function captureBackground() {
     needBg = true;
@@ -276,9 +249,10 @@ export function createPhoneVisionAnalyzer({
     needBg = true;
     smoothMotion = 0;
     lastBurstAt = -Infinity;
+    field.fill(0);
   }
 
-  function analyze(rgba, { now = Date.now(), mirror = false, sensitivity = 1 } = {}) {
+  function analyze(rgba, { now = Date.now(), mirror = true, sensitivity = 1 } = {}) {
     const sens = Math.max(0.4, Math.min(2.5, Number(sensitivity) || 1));
     const motionThresh = 18 / sens;
     const fgThresh = 26 / sens;
@@ -325,7 +299,7 @@ export function createPhoneVisionAnalyzer({
       if (mNorm > 0.15) motionActive++;
       if (fNorm > 0.15) fgActive++;
 
-      // 静止している背景だけをごくゆっくり学習し、カメラ前の物は残す
+      // 静止している背景だけをごくゆっくり学習し、かざした物は残す
       if (dm < 8 && df < 18) {
         const a = 0.008;
         bgLuma[i] += (luma[i] - bgLuma[i]) * a;
@@ -360,7 +334,7 @@ export function createPhoneVisionAnalyzer({
             cnt++;
           }
         }
-        cellRaw[gy * gw + gx] = Math.round(clamp01(sum / Math.max(1, cnt)) * 255);
+        field[gy * gw + gx] = Math.round(clamp01(sum / Math.max(1, cnt)) * 255);
       }
     }
 
@@ -372,52 +346,9 @@ export function createPhoneVisionAnalyzer({
       brightness: +clamp01(brightSum / (n * 255)).toFixed(3),
       color,
       colorStrength,
-      field: encodeField(cellRaw),
+      field: new Uint8Array(field),
     };
   }
 
   return { captureBackground, reset, analyze };
-}
-
-/** 静止画（写真撮影フォールバック）から物の位置・輪郭・代表色を取り出す。 */
-export function analyzeStaticImage(rgba, w, h, gw = VISION_GRID.w, gh = VISION_GRID.h) {
-  const n = w * h;
-  let lumSum = 0;
-  const lumas = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const o = i * 4;
-    const y = lumaOf(rgba[o], rgba[o + 1], rgba[o + 2]);
-    lumas[i] = y;
-    lumSum += y;
-  }
-  const avgLuma = lumSum / Math.max(1, n);
-  const contrast = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    contrast[i] = clamp01(Math.abs(lumas[i] - avgLuma) / 95);
-  }
-  const cellRaw = new Uint8Array(gw * gh);
-  const sx = w / gw, sy = h / gh;
-  for (let gy = 0; gy < gh; gy++) {
-    for (let gx = 0; gx < gw; gx++) {
-      const x0 = Math.floor(gx * sx), x1 = Math.max(x0 + 1, Math.floor((gx + 1) * sx));
-      const y0 = Math.floor(gy * sy), y1 = Math.max(y0 + 1, Math.floor((gy + 1) * sy));
-      let sum = 0, cnt = 0;
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) { sum += contrast[y * w + x]; cnt++; }
-      }
-      cellRaw[gy * gw + gx] = Math.round(clamp01(sum / Math.max(1, cnt)) * 255);
-    }
-  }
-  const points = findCentroids(contrast, w, h, 'object', false, 1);
-  if (!points.length) points.push({ x: 0.5, y: 0.5, strength: 0.8, kind: 'object' });
-  const { color, colorStrength } = pickDominantColor(rgba, contrast, w, h, { useCenterFallback: true });
-  return {
-    points,
-    burst: true,
-    motion: 0.65,
-    brightness: +clamp01(avgLuma / 255).toFixed(3),
-    color,
-    colorStrength,
-    field: encodeField(cellRaw),
-  };
 }

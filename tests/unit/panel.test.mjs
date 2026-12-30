@@ -163,34 +163,29 @@ test('水彩の旅ボタン・操作バー・Wショートカット・リセッ�
   assert.ok(serverSrc.includes('sec-fetch-site') && serverSrc.includes('localOrigins.includes(origin)'), 'import endpoint should enforce local Origin/Sec-Fetch-Site');
 });
 
-test('スマホカメラをつなぐボタン・反応バー・HTTPS自動起動・リセット解除が実装されている', () => {
-  assert.match(basicHtml, /id="phoneCamBtn"[^>]*title="([^"]+)"[^>]*>スマホカメラをつなぐ<\/button>/);
-  assert.match(basicHtml, /id="phoneCamBar"[^>]*\bhidden\b/);
-  for (const id of ['phoneCamSwatch', 'phoneCamStatus', 'phoneColorSync', 'phoneAuraToggle', 'phoneCamHideQr']) {
+test('統一カメラバー（カメラ選択・背景・色連動・輪郭光・左右反転）が実装され、簡易HTTPSスマホカメラは削除されている', () => {
+  assert.match(basicHtml, /id="cameraBar"[^>]*\bhidden\b/);
+  for (const id of ['camSwatch', 'cameraSelect', 'camCaptureBg', 'camColorSync', 'camAuraToggle', 'camMirrorToggle', 'camStatus']) {
     assert.ok(basicHtml.includes(`id="${id}"`), `basic panel should contain #${id}`);
   }
-  assert.ok(html.includes('/api/phone/enable'), 'toggleQr should call /api/phone/enable on demand');
-  assert.ok(html.includes('function onPhoneVision('), 'stage should define onPhoneVision');
-  assert.ok(html.includes('function clearPhoneVision('), 'stage should define clearPhoneVision');
-  assert.ok(html.includes('function drawPhoneAura('), 'stage should define drawPhoneAura');
+  assert.equal(html.includes('phoneCamBtn'), false, 'old #phoneCamBtn should be removed');
+  assert.equal(html.includes('/api/phone/enable'), false, 'old /api/phone/enable call should be removed');
+  assert.ok(html.includes('createCameraVisionAnalyzer'), 'stage should import createCameraVisionAnalyzer');
+  assert.ok(html.includes('function drawCamAura('), 'stage should define drawCamAura');
+  assert.ok(html.includes('function refreshCameraList('), 'stage should enumerate and select cameras');
   assert.ok(html.includes('paletteFromColor'), 'stage should sync colors via paletteFromColor');
+
   const resetStart = html.indexOf('async function resetToInitialState(');
   const resetEnd = html.indexOf('function drawMasks(', resetStart);
-  assert.ok(html.slice(resetStart, resetEnd).includes('clearPhoneVision();'), 'resetToInitialState should clear phone vision');
+  const resetBody = html.slice(resetStart, resetEnd);
+  assert.ok(resetBody.includes('camColorSync=true'), 'resetToInitialState should reset camColorSync');
+  assert.ok(resetBody.includes("$('qr').innerHTML=''"), 'resetToInitialState should clear cached QR HTML');
 
   const serverSrc = readFileSync(path.join(root, 'server/index.mjs'), 'utf8');
-  assert.ok(serverSrc.includes("p === '/api/phone/enable'"), 'server should expose POST /api/phone/enable');
-  assert.ok(serverSrc.includes('ensurePhoneHttps'), 'server should start companion HTTPS server');
-  assert.ok(serverSrc.includes("broadcast({ ...m, type: 'phone_vision' })"), 'phone_vision broadcast must not let m.type overwrite type');
-  assert.ok(serverSrc.includes("p === '/phone-signal'"), 'server should handle POST /phone-signal fallback');
+  assert.equal(serverSrc.includes('/api/phone/enable'), false, 'server should not expose /api/phone/enable');
+  assert.equal(serverSrc.includes('/phone-signal'), false, 'server should not expose /phone-signal');
+  assert.equal(serverSrc.includes('ensurePhoneCert'), false, 'server should not import ensurePhoneCert');
 
   const phoneHtml = readFileSync(path.join(root, 'stage/phone.html'), 'utf8');
-  assert.ok(phoneHtml.includes('/shared/phone-vision.mjs'), 'phone.html should import shared analyzer');
-  assert.ok(phoneHtml.includes('capture="environment"'), 'phone.html should include photo fallback');
-  assert.ok(phoneHtml.includes('camera') || phoneHtml.includes('カメラを始めて映す'), 'phone.html should offer live camera button');
-  assert.ok(phoneHtml.includes('/phone-signal'), 'phone.html should include HTTPS POST fallback');
-  assert.ok(phoneHtml.includes('{ video: true, audio: false }'), 'phone.html should fall back to basic video constraints');
-  for (const bad of ['映像配信', 'ミラーリング', 'ライブストリーミング', 'シーン', 'モード', 'レイヤー', 'キャンバス']) {
-    assert.equal(phoneHtml.includes(bad), false, `phone.html should avoid "${bad}"`);
-  }
+  assert.equal(phoneHtml.includes('getUserMedia'), false, 'phone.html should be audience touch/speech only');
 });

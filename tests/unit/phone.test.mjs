@@ -59,8 +59,3 @@ test('名前の分からない WSL2 住所（172.27.80.1/20）を避け、Wi-Fi 
   assert.equal(lanAddress(unnamed, { preferredIp: '10.0.0.42' }), '10.0.0.42');
 });
 
-test('ping の疎通確認合図を受け付ける', () => {
-  const g = createPhoneGate();
-  assert.deepEqual(g.accept({ type: 'ping' }), { type: 'ping' });
-});
-
