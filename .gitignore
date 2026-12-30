@@ -12,3 +12,6 @@ docs/agent/改善記録/
 config/forms/*.json
 !config/forms/aurora.json
 !config/forms/ripple.json
+.local/
+__pycache__/
+*.py[cod]
