@@ -2,7 +2,7 @@
 
 ## Agent skills
 
-Skills come from [mattpocock/skills](https://github.com/mattpocock/skills), installed into `.claude/skills/` with `npx skills add mattpocock/skills` and pinned in `skills-lock.json`. Do not edit them locally; update with `npx skills update`.
+Skills come from [mattpocock/skills](https://github.com/mattpocock/skills), installed into `.agents/skills/` (symlinked from `.claude/skills`) with `npx skills add mattpocock/skills` and pinned in `skills-lock.json`. Do not edit them locally; update with `npx skills update`.
 
 ### Issue tracker
 
@@ -18,7 +18,7 @@ While working on the template itself (`.template/` exists), the template's own g
 
 This repo may be driven by a non-engineer. Never assume the user knows which slash command to run.
 
-- The `next-step` skill (`.claude/skills/next-step/`, repo-local, not from mattpocock/skills) diagnoses where the work currently stands and proposes exactly one command to run next.
+- The `next-step` skill (`.agents/skills/next-step/`, repo-local, not from mattpocock/skills) diagnoses where the work currently stands and proposes exactly one command to run next.
 - A `SessionStart` hook in `.claude/settings.json` loads `docs/agents/flow-map.md` into context at the start of every session.
 - Before writing implementation code for a request that has not been through the flow, run `next-step` first. Skip it only if the user explicitly says to go straight to code.
 - Session ceremonies: `s` reports where the last session left off (run it at the top of the first reply of every session, unprompted); `f` drives the repo to a state where the container can be destroyed safely and then declares, with evidence, whether it is safe to close. Both are repo-local skills, triggered by the bare letter or the slash command.
@@ -31,7 +31,7 @@ This repo may be driven by a non-engineer. Never assume the user knows which sla
 
 `/grill-with-docs` -> `/conduct`
 
-`/conduct` (repo-local, `.claude/skills/conduct/`) runs everything after the first conversation without asking the user anything except at the mid-point check and the final check: spec, design review, tickets, implementation, final review, fixes, and merge on GO. Each stage is handed to an assignee (tool + model) picked by the router (`.claude/router/route.sh`) from the role table (`.claude/router/roles.txt`). Swapping models means editing only that table. When Codex and Gemini are unavailable it continues in solo mode with Claude and records the other vendors' reviews as `deferred-review` issues for later.
+`/conduct` (repo-local, `.agents/skills/conduct/`) runs everything after the first conversation without asking the user anything except at the mid-point check and the final check: spec, design review, tickets, implementation, final review, fixes, and merge on GO. Each stage is handed to an assignee (tool + model) picked by the router (`.claude/router/route.sh`) from the role table (`.claude/router/roles.txt`). Swapping models means editing only that table. When Codex and Gemini are unavailable it continues in solo mode with Claude and records the other vendors' reviews as `deferred-review` issues for later.
 
 The manual path still works: `/grill-with-docs` -> `/to-spec` (when a spec is warranted) -> `/to-tickets` -> `/implement`
 
@@ -48,3 +48,9 @@ records nothing.
 `/improve-codebase-architecture` -> pick a candidate -> `/grill-with-docs` or `/codebase-design` -> `/to-spec` -> `/to-tickets` -> `/implement`
 
 `/improve-codebase-architecture` is a survey: it explores the codebase and hands back candidates. It never rewrites code on its own. Only the candidate the user picks goes through the flow above.
+
+## Multi-AI Shared Guard & `dev-flow` (Claude Code / Codex / Antigravity)
+
+- Canonical skills live in `.agents/skills/` (with `.claude/skills -> ../.agents/skills` symlink) and include the 7-step `.agents/skills/dev-flow/SKILL.md` (`flow_gate.py`) and `.agents/skills/lessons-db/SKILL.md`.
+- At session start, run `python3 scripts/check_setup.py` alongside `s` and surface any `WARN` (such as Codex `/hooks` trust or GitHub branch protection) at the top of the first reply.
+- Protected files (`AGENTS.md`, `CLAUDE.md`, hook configs, `.githooks/`, `scripts/hooks/guard.py`, `flow_gate.py`, `.github/`) and dangerous Git operations are guarded across all 3 AI tools by `scripts/hooks/guard.py`, `.githooks/pre-push`, and `.github/workflows/guardrails.yml`.
